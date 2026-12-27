@@ -16,7 +16,22 @@ internal enum SearchCriterionKind
     Tag,
 
     /// <summary>
-    /// Matches an inclusive production year range.
+    /// Matches items whose production year is within the requested ranges.
     /// </summary>
-    Year
+    Year,
+
+    /// <summary>
+    /// Matches one of the listed actor names.
+    /// </summary>
+    Actor,
+
+    /// <summary>
+    /// Matches one of the listed director names.
+    /// </summary>
+    Director,
+
+    /// <summary>
+    /// Matches one of the listed studio names.
+    /// </summary>
+    Studio
 }

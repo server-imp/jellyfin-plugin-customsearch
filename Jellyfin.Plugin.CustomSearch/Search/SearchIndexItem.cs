@@ -48,4 +48,34 @@ public sealed class SearchIndexItem
     /// Gets the item's production year, if known.
     /// </summary>
     public int? ProductionYear { get; init; }
+
+    /// <summary>
+    /// Gets the item's original title, if known.
+    /// </summary>
+    public string? OriginalTitle { get; init; }
+
+    /// <summary>
+    /// Gets the item's sort name, if known.
+    /// </summary>
+    public string? SortName { get; init; }
+
+    /// <summary>
+    /// Gets the item's studios.
+    /// </summary>
+    public IReadOnlyList<string> Studios { get; init; } = [];
+
+    /// <summary>
+    /// Gets the item's actors.
+    /// </summary>
+    public IReadOnlyList<string> Actors { get; init; } = [];
+
+    /// <summary>
+    /// Gets the item's directors.
+    /// </summary>
+    public IReadOnlyList<string> Directors { get; init; } = [];
+
+    /// <summary>
+    /// Gets the item's community rating, if known.
+    /// </summary>
+    public float? CommunityRating { get; init; }
 }

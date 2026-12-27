@@ -7,34 +7,48 @@ use an external search service.
 ## How it works
 
 - Search is case- and accent-insensitive.
-- Every query word must match the prefix of a word in an item's name, in any order
-  (for example, `knight dark` finds `The Dark Knight`).
+- Search is case- and accent-insensitive. Plain query words match every query
+  word as the prefix of a word in the item name, original title, sort title,
+  studios, actors, or directors, in any order.
 - Structured criteria can be combined with title words and with each other, either
   as a criteria-only search or alongside a title query, for example:
   `genre:action,comedy tag:mission,secret agent,paris year:90s`.
-  - `genre:` (or `genres:`) matches any comma-separated genre on the item.
-  - `tag:` (or `tags:`) matches any comma-separated tag on the item; unquoted tag
-    values may contain spaces.
-  - `year:` matches an exact year (`1965`), an inclusive range (`1965-1969`), or
-    a decade (`90s` for 1990-1999, or `1990s`).
-  - Different criteria are combined with AND, and comma-separated values within a
-    criterion are also combined with AND: `genre:action,comedy` requires both
-    genres, and `tag:mission,secret agent,paris` requires all three tags. A
-    repeated criterion must also match.
-  - Genre, tag, and year criteria are case- and accent-insensitive. Invalid
-    criteria return no results.
+  - `genre:` (or `genres:`) matches comma-separated genres; all listed genres are
+    required.
+  - `tag:` (or `tags:`) matches comma-separated tags; all listed tags are required.
+  - `actor:`, `director:`, and `studio:` (with plural aliases) match people and
+    studios. Full names use quotes (`actor:"tom hanks"`), while single name words
+    work without quotes (`director:nolan`).
+  - `year:` supports exact years (`1965`), inclusive ranges (`1965-1969`), decades
+    (`90s` for 1990-1999, or `1990s`), comparisons (`year:>=2000`, `year:<1970`,
+    `year:>2000`, `year:<=1999`), and comma-separated alternatives
+    (`year:1999,2005`).
+  - Prefix criteria with `-` to exclude matches: `-genre:horror`, `-tag:christmas`,
+    `-year:90s`, `-actor:nolan`.
+  - Different criteria are combined with AND, and comma-separated values in a
+    positive criterion are also combined with AND. Negated comma-separated values
+    exclude items matching any listed value.
+  - Use double quotes (or backslash-escape spaces) for values containing spaces:
+    `tag:"secret agent"`, `genre:"science fiction"`, `tag:secret\ agent`.
+  - Title words can appear before or after criteria; for example,
+    `genre:action dark knight` and `dark knight year:90s` both work.
+  - Genre, tag, year, actor, director, and studio criteria are case- and
+    accent-insensitive. Invalid criteria return no results.
 - Exact title matches rank above title-prefix matches, which rank above other
-  word-prefix matches.
+  word-prefix matches. Criteria-only searches rank by community rating, with
+  unrated items after rated items.
 - Episodes are skipped during indexing and never returned in search results.
 - The provider honours item type include/exclude filters, media type filters,
   parent subtree filters, result limits, and cancellation.
-- Title word prefixes, genres, tags, and years are indexed with inverted posting
-  lists. Searches intersect the smallest candidate sets and keep only the top
-  results, so narrow criteria queries avoid scanning the whole library.
+- Searchable word prefixes, genres, tags, years, actors, directors, and studios
+  are indexed with inverted posting lists. Searches intersect the smallest
+  candidate sets and keep only the top results, so narrow criteria queries avoid
+  scanning the whole library.
 - `LibraryIndexService` builds the full index in the background after startup,
   retrying failed initial builds, and swaps new snapshots in atomically. Library
-  events are queued and coalesced by item before being applied by a background
-  worker.
+  events are coalesced by item before being applied by a background worker, and
+  build logs include item counts, posting counts, genre/tag/people/studio counts,
+  and duration.
 - A scheduled task named **Rebuild CustomSearch index** is available in Jellyfin's
   Dashboard. It rebuilds the index without taking search offline and runs weekly
   by default; it can also be triggered manually.
@@ -43,6 +57,8 @@ use an external search service.
 - Until the initial build finishes the engine reports `IsReady == false`, so
   `CanSearch` is false and Jellyfin's built-in database search serves searches
   meanwhile.
+- The plugin configuration page in Jellyfin's Dashboard shows the complete search
+  syntax reference and examples.
 
 ## Requirements
 
@@ -66,7 +82,8 @@ dotnet test -c Release
 ```
 
 The xUnit test project covers matching, ranking, type/media/parent filters,
-genre/tag/year criteria, index updates/removals/snapshots, a 10,000-item
+structured criteria, negation, quoted values, metadata criteria, rating-based
+ranking, index statistics, updates/removals/snapshots, a 10,000-item
 candidate-intersection test, cancellation, and the not-ready case.
 
 ## Publish

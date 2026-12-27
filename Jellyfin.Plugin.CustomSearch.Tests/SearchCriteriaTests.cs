@@ -39,7 +39,7 @@ public class SearchCriteriaTests
             await FindIdsAsync(engine, "genre:comedy"));
         Assert.Equal(
             [scienceFiction],
-            await FindIdsAsync(engine, "genres:science fiction"));
+            await FindIdsAsync(engine, "genres:\"science fiction\""));
         Assert.Empty(await FindIdsAsync(engine, "genre:horror"));
     }
 
@@ -69,7 +69,7 @@ public class SearchCriteriaTests
             await FindIdsAsync(engine, "tag:mission"));
         AssertSameIds(
             [allTags, secretAgent],
-            await FindIdsAsync(engine, "tag:secret agent"));
+            await FindIdsAsync(engine, "tag:\"secret agent\""));
         Assert.Equal(
             [amelie],
             await FindIdsAsync(engine, "tags:amelie"));

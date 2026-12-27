@@ -40,6 +40,12 @@ public interface ISearchEngine
     void MarkReady();
 
     /// <summary>
+    /// Gets diagnostic statistics for the current index.
+    /// </summary>
+    /// <returns>The index statistics.</returns>
+    SearchIndexStatistics GetStatistics();
+
+    /// <summary>
     /// Searches the index for items matching the query and its filters.
     /// </summary>
     /// <param name="query">The search query.</param>

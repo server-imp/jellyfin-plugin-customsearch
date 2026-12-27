@@ -5,75 +5,49 @@
     <title>CustomSearch</title>
 </head>
 <body>
-    <div id="CustomSearchConfigPage" data-role="page" class="page type-interior pluginConfigurationPage" data-require="emby-input,emby-button,emby-select,emby-checkbox">
+    <div id="CustomSearchConfigPage" data-role="page" class="page type-interior pluginConfigurationPage">
         <div data-role="content">
             <div class="content-primary">
-                <form id="CustomSearchConfigForm">
-                    <div class="selectContainer">
-                        <label class="selectLabel" for="Options">Several Options</label>
-                        <select is="emby-select" id="Options" name="Options" class="emby-select-withcolor emby-select">
-                            <option id="optOneOption" value="OneOption">One Option</option>
-                            <option id="optAnotherOption" value="AnotherOption">Another Option</option>
-                        </select>
-                    </div>
-                    <div class="inputContainer">
-                        <label class="inputLabel inputLabelUnfocused" for="AnInteger">An Integer</label>
-                        <input id="AnInteger" name="AnInteger" type="number" is="emby-input" min="0" />
-                        <div class="fieldDescription">A Description</div>
-                    </div>
-                    <div class="checkboxContainer checkboxContainer-withDescription">
-                        <label class="emby-checkbox-label">
-                            <input id="TrueFalseSetting" name="TrueFalseCheckBox" type="checkbox" is="emby-checkbox" />
-                            <span>A Checkbox</span>
-                        </label>
-                    </div>
-                    <div class="inputContainer">
-                        <label class="inputLabel inputLabelUnfocused" for="AString">A String</label>
-                        <input id="AString" name="AString" type="text" is="emby-input" />
-                        <div class="fieldDescription">Another Description</div>
-                    </div>
-                    <div>
-                        <button is="emby-button" type="submit" class="raised button-submit block emby-button">
-                            <span>Save</span>
-                        </button>
-                    </div>
-                </form>
+                <h1>CustomSearch</h1>
+                <p>CustomSearch replaces Jellyfin search with an in-memory index. You can combine normal title words with structured criteria.</p>
+
+                <h2>Structured criteria</h2>
+                <ul>
+                    <li><code>genre:action</code> / <code>genres:</code> — match genres</li>
+                    <li><code>tag:mission</code> / <code>tags:</code> — match tags</li>
+                    <li><code>year:1999</code> — exact year</li>
+                    <li><code>year:1965-1969</code> — inclusive year range</li>
+                    <li><code>year:90s</code> or <code>year:1990s</code> — decade</li>
+                    <li><code>year:&gt;=2000</code>, <code>year:&lt;1970</code>, <code>year:&gt;2000</code>, <code>year:&lt;=1999</code> — comparisons</li>
+                    <li><code>year:1999,2005</code> — either year</li>
+                    <li><code>actor:"tom hanks"</code> / <code>actor:hanks</code> / <code>director:nolan</code> / <code>studio:a24</code> — people and studios</li>
+                    <li><code>-genre:horror</code>, <code>-tag:christmas</code>, <code>-year:90s</code> — exclude matches</li>
+                </ul>
+
+                <h2>Combining values</h2>
+                <ul>
+                    <li>Different criteria are combined with AND.</li>
+                    <li>Comma-separated values in a positive criterion are also combined with AND: <code>genre:action,comedy</code> requires both genres.</li>
+                    <li>Negated criteria exclude items matching any listed value: <code>-genre:horror,thriller</code> excludes both horror and thriller.</li>
+                    <li>Multiple values in <code>year:</code> are alternatives: <code>year:1999,2005</code> matches either year.</li>
+                    <li>Use quotes for values containing spaces: <code>tag:"secret agent"</code>, <code>genre:"science fiction"</code>.</li>
+                    <li>Title words can appear before or after criteria, for example <code>dark knight year:2000-2010</code>.</li>
+                </ul>
+
+                <h2>Examples</h2>
+                <pre><code>genre:action,comedy year:90s
+tag:mission,secret agent,paris year:1965-1969
+actor:"tom hanks" -genre:horror
+studio:a24 year:&gt;=2010
+dark knight year:90s -tag:christmas</code></pre>
+
+                <h2>Searchable metadata</h2>
+                <p>Plain text search matches item names, original titles, sort titles, studios, actors, and directors. Episodes are excluded from indexing and search results.</p>
+
+                <h2>Index maintenance</h2>
+                <p>The index is built automatically in the background and updated from library events. You can also run <strong>Rebuild CustomSearch index</strong> from Jellyfin's Scheduled Tasks page; it rebuilds atomically without taking search offline and runs weekly by default.</p>
             </div>
         </div>
-        <script type="text/javascript">
-            var CustomSearchConfig = {
-                pluginUniqueId: '991fb59e-b1e1-4d42-b338-f972e9d51085'
-            };
-
-            document.querySelector('#CustomSearchConfigPage')
-                .addEventListener('pageshow', function() {
-                    Dashboard.showLoadingMsg();
-                    ApiClient.getPluginConfiguration(CustomSearchConfig.pluginUniqueId).then(function (config) {
-                        document.querySelector('#Options').value = config.Options;
-                        document.querySelector('#AnInteger').value = config.AnInteger;
-                        document.querySelector('#TrueFalseSetting').checked = config.TrueFalseSetting;
-                        document.querySelector('#AString').value = config.AString;
-                        Dashboard.hideLoadingMsg();
-                    });
-                });
-
-            document.querySelector('#CustomSearchConfigForm')
-                .addEventListener('submit', function(e) {
-                Dashboard.showLoadingMsg();
-                ApiClient.getPluginConfiguration(CustomSearchConfig.pluginUniqueId).then(function (config) {
-                    config.Options = document.querySelector('#Options').value;
-                    config.AnInteger = document.querySelector('#AnInteger').value;
-                    config.TrueFalseSetting = document.querySelector('#TrueFalseSetting').checked;
-                    config.AString = document.querySelector('#AString').value;
-                    ApiClient.updatePluginConfiguration(CustomSearchConfig.pluginUniqueId, config).then(function (result) {
-                        Dashboard.processPluginConfigurationUpdateResult(result);
-                    });
-                });
-
-                e.preventDefault();
-                return false;
-            });
-        </script>
     </div>
 </body>
 </html>

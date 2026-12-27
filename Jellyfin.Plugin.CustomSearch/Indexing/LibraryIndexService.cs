@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
@@ -20,16 +21,20 @@ namespace Jellyfin.Plugin.CustomSearch.Indexing;
 public sealed class LibraryIndexService : IHostedService, IDisposable
 {
     private const int MaxInitialBuildAttempts = 3;
+    private const int MaxChangeBatchSize = 1024;
+    private const int PeopleQueryChunkSize = 500;
 
     private readonly ILibraryManager _libraryManager;
     private readonly ISearchEngine _engine;
     private readonly ILogger<LibraryIndexService> _logger;
-    private readonly Channel<ItemChange> _changeChannel = Channel.CreateUnbounded<ItemChange>(
-        new UnboundedChannelOptions
+    private readonly ConcurrentDictionary<Guid, ItemChange> _pendingChanges = new();
+    private readonly Channel<bool> _changeSignal = Channel.CreateBounded<bool>(
+        new BoundedChannelOptions(1)
         {
             SingleReader = true,
             SingleWriter = false,
-            AllowSynchronousContinuations = false
+            AllowSynchronousContinuations = false,
+            FullMode = BoundedChannelFullMode.DropWrite
         });
 
     private readonly SemaphoreSlim _buildGate = new(1, 1);
@@ -83,7 +88,7 @@ public sealed class LibraryIndexService : IHostedService, IDisposable
         }
 
         await stoppingCts.CancelAsync().ConfigureAwait(false);
-        _changeChannel.Writer.TryComplete();
+        _changeSignal.Writer.TryComplete();
 
         await WaitForTaskAsync(_buildTask, "Initial search index build", cancellationToken).ConfigureAwait(false);
         await WaitForTaskAsync(_changeTask, "Search index update worker", cancellationToken).ConfigureAwait(false);
@@ -205,23 +210,39 @@ public sealed class LibraryIndexService : IHostedService, IDisposable
 
     private async Task ProcessChangesAsync(CancellationToken cancellationToken)
     {
-        var reader = _changeChannel.Reader;
+        var reader = _changeSignal.Reader;
         try
         {
             while (await reader.WaitToReadAsync(cancellationToken).ConfigureAwait(false))
             {
+                while (reader.TryRead(out _))
+                {
+                    // Drain pending signals; the dictionary is the source of truth.
+                }
+
                 var batch = new Dictionary<Guid, ItemChange>();
-                while (reader.TryRead(out var change))
+                foreach (var itemId in _pendingChanges.Keys)
                 {
-                    batch[change.ItemId] = change;
+                    if (batch.Count >= MaxChangeBatchSize)
+                    {
+                        break;
+                    }
+
+                    if (_pendingChanges.TryRemove(itemId, out var change))
+                    {
+                        batch[itemId] = change;
+                    }
                 }
 
-                if (batch.Count == 0)
+                if (batch.Count > 0)
                 {
-                    continue;
+                    await ApplyChangesAsync(batch.Values, cancellationToken).ConfigureAwait(false);
                 }
 
-                await ApplyChangesAsync(batch.Values, cancellationToken).ConfigureAwait(false);
+                if (!_pendingChanges.IsEmpty)
+                {
+                    _changeSignal.Writer.TryWrite(true);
+                }
             }
         }
         catch (OperationCanceledException)
@@ -253,15 +274,19 @@ public sealed class LibraryIndexService : IHostedService, IDisposable
                         continue;
                     }
 
-                    var searchItem = CreateSearchItem(change.Item);
-                    if (searchItem is null)
+                    var itemType = change.Item.GetBaseItemKind();
+                    if (!IsIndexableItem(change.Item, itemType))
                     {
                         _engine.Remove(change.ItemId);
+                        continue;
                     }
-                    else
-                    {
-                        _engine.Index(searchItem);
-                    }
+
+                    var people = _libraryManager.GetPeople(change.Item);
+                    var searchItem = CreateSearchItem(
+                        change.Item,
+                        itemType,
+                        people ?? []);
+                    _engine.Index(searchItem);
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException)
                 {
@@ -294,54 +319,82 @@ public sealed class LibraryIndexService : IHostedService, IDisposable
             "Building search index from {ItemCount} library items",
             items.Count);
 
-        var searchItems = new List<SearchIndexItem>(items.Count);
-        var genres = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        var tags = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        var peopleCount = 0;
-        var musicArtistCount = 0;
-
-        for (var index = 0; index < items.Count; index++)
+        var indexableItems = new List<IndexableItem>(items.Count);
+        foreach (var item in items)
         {
             cancellationToken.ThrowIfCancellationRequested();
 
-            var item = items[index];
-            var searchItem = CreateSearchItem(item);
-            if (searchItem is not null)
+            var itemType = item.GetBaseItemKind();
+            if (IsIndexableItem(item, itemType))
             {
-                searchItems.Add(searchItem);
-
-                foreach (var genre in searchItem.Genres)
-                {
-                    genres.Add(genre);
-                }
-
-                foreach (var tag in searchItem.Tags)
-                {
-                    tags.Add(tag);
-                }
-
-                if (searchItem.ItemType == BaseItemKind.Person)
-                {
-                    peopleCount++;
-                }
-                else if (searchItem.ItemType == BaseItemKind.MusicArtist)
-                {
-                    musicArtistCount++;
-                }
-            }
-
-            if (progress is not null && (index % 100 == 0 || index == items.Count - 1))
-            {
-                progress.Report(items.Count == 0 ? 1 : (double)(index + 1) / items.Count);
+                indexableItems.Add(new IndexableItem(item, itemType));
             }
         }
 
-        return new IndexBuildResult(
-            searchItems,
-            peopleCount,
-            musicArtistCount,
-            genres.Count,
-            tags.Count);
+        var peopleByItem = LoadPeopleByItems(indexableItems, cancellationToken);
+        var searchItems = new List<SearchIndexItem>(indexableItems.Count);
+        var peopleCount = 0;
+        var musicArtistCount = 0;
+
+        for (var index = 0; index < indexableItems.Count; index++)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+
+            var indexed = indexableItems[index];
+            peopleByItem.TryGetValue(indexed.Item.Id, out var people);
+            searchItems.Add(CreateSearchItem(indexed.Item, indexed.ItemType, people ?? []));
+
+            if (indexed.ItemType == BaseItemKind.Person)
+            {
+                peopleCount++;
+            }
+            else if (indexed.ItemType == BaseItemKind.MusicArtist)
+            {
+                musicArtistCount++;
+            }
+
+            if (progress is not null && (index % 100 == 0 || index == indexableItems.Count - 1))
+            {
+                progress.Report(
+                    indexableItems.Count == 0
+                        ? 1
+                        : (double)(index + 1) / indexableItems.Count);
+            }
+        }
+
+        if (progress is not null && indexableItems.Count == 0)
+        {
+            progress.Report(1);
+        }
+
+        return new IndexBuildResult(searchItems, peopleCount, musicArtistCount);
+    }
+
+    private Dictionary<Guid, IReadOnlyList<PersonInfo>> LoadPeopleByItems(
+        IReadOnlyList<IndexableItem> items,
+        CancellationToken cancellationToken)
+    {
+        var result = new Dictionary<Guid, IReadOnlyList<PersonInfo>>();
+
+        for (var offset = 0; offset < items.Count; offset += PeopleQueryChunkSize)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+
+            var count = Math.Min(PeopleQueryChunkSize, items.Count - offset);
+            var itemIds = new List<Guid>(count);
+            for (var index = 0; index < count; index++)
+            {
+                itemIds.Add(items[offset + index].Item.Id);
+            }
+
+            var peopleByItem = _libraryManager.GetPeopleByItems(itemIds);
+            foreach (var pair in peopleByItem)
+            {
+                result[pair.Key] = pair.Value;
+            }
+        }
+
+        return result;
     }
 
     private async Task WaitForTaskAsync(
@@ -370,14 +423,21 @@ public sealed class LibraryIndexService : IHostedService, IDisposable
 
     private void LogBuildComplete(string description, IndexBuildResult build, TimeSpan elapsed)
     {
+        var stats = _engine.GetStatistics();
         _logger.LogInformation(
-            "{Description} complete: {IndexedCount} items indexed ({PeopleCount} people, {MusicArtistCount} music artists, {GenreCount} genres, {TagCount} tags) in {ElapsedMs} ms",
+            "{Description} complete: {IndexedCount} items indexed ({PeopleCount} people, {MusicArtistCount} music artists). Index statistics: {WordPrefixCount} word prefixes, {GenreCount} genres, {TagCount} tags, {ActorCount} actors, {DirectorCount} directors, {StudioCount} studios, {YearCount} years, {PostingEntryCount} posting entries. Duration: {ElapsedMs} ms",
             description,
             build.Items.Count,
             build.PeopleCount,
             build.MusicArtistCount,
-            build.GenreCount,
-            build.TagCount,
+            stats.WordPrefixCount,
+            stats.GenreCount,
+            stats.TagCount,
+            stats.ActorCount,
+            stats.DirectorCount,
+            stats.StudioCount,
+            stats.YearCount,
+            stats.PostingEntryCount,
             Math.Round(elapsed.TotalMilliseconds));
     }
 
@@ -405,20 +465,23 @@ public sealed class LibraryIndexService : IHostedService, IDisposable
         }
 
         var change = new ItemChange(item.Id, remove ? null : item, remove);
-        _changeChannel.Writer.TryWrite(change);
+        _pendingChanges[item.Id] = change;
+        _changeSignal.Writer.TryWrite(true);
     }
 
-    private SearchIndexItem? CreateSearchItem(BaseItem item)
+    private bool IsIndexableItem(BaseItem item, BaseItemKind itemType)
     {
-        var itemType = item.GetBaseItemKind();
-        if (item.Id == Guid.Empty
-            || item.IsVirtualItem
-            || string.IsNullOrWhiteSpace(item.Name)
-            || itemType == BaseItemKind.Episode)
-        {
-            return null;
-        }
+        return item.Id != Guid.Empty
+            && !item.IsVirtualItem
+            && !string.IsNullOrWhiteSpace(item.Name)
+            && itemType != BaseItemKind.Episode;
+    }
 
+    private SearchIndexItem CreateSearchItem(
+        BaseItem item,
+        BaseItemKind itemType,
+        IReadOnlyList<PersonInfo> people)
+    {
         var ancestorIds = new HashSet<Guid>();
         foreach (var ancestorId in item.GetAncestorIds())
         {
@@ -435,6 +498,25 @@ public sealed class LibraryIndexService : IHostedService, IDisposable
             ancestorIds.Add(item.ParentId);
         }
 
+        var actors = new List<string>();
+        var directors = new List<string>();
+        foreach (var person in people)
+        {
+            if (string.IsNullOrWhiteSpace(person.Name))
+            {
+                continue;
+            }
+
+            if (person.Type is PersonKind.Actor or PersonKind.GuestStar)
+            {
+                actors.Add(person.Name);
+            }
+            else if (person.Type == PersonKind.Director)
+            {
+                directors.Add(person.Name);
+            }
+        }
+
         return new SearchIndexItem
         {
             ItemId = item.Id,
@@ -444,26 +526,30 @@ public sealed class LibraryIndexService : IHostedService, IDisposable
             AncestorIds = ancestorIds,
             Genres = item.Genres.ToArray(),
             Tags = item.Tags.ToArray(),
-            ProductionYear = item.ProductionYear
+            ProductionYear = item.ProductionYear,
+            OriginalTitle = item.OriginalTitle,
+            SortName = item.SortName,
+            Studios = item.Studios.ToArray(),
+            Actors = actors.ToArray(),
+            Directors = directors.ToArray(),
+            CommunityRating = item.CommunityRating
         };
     }
 
     private readonly record struct ItemChange(Guid ItemId, BaseItem? Item, bool Remove);
+
+    private readonly record struct IndexableItem(BaseItem Item, BaseItemKind ItemType);
 
     private sealed class IndexBuildResult
     {
         public IndexBuildResult(
             List<SearchIndexItem> items,
             int peopleCount,
-            int musicArtistCount,
-            int genreCount,
-            int tagCount)
+            int musicArtistCount)
         {
             Items = items;
             PeopleCount = peopleCount;
             MusicArtistCount = musicArtistCount;
-            GenreCount = genreCount;
-            TagCount = tagCount;
         }
 
         public List<SearchIndexItem> Items { get; }
@@ -471,9 +557,5 @@ public sealed class LibraryIndexService : IHostedService, IDisposable
         public int PeopleCount { get; }
 
         public int MusicArtistCount { get; }
-
-        public int GenreCount { get; }
-
-        public int TagCount { get; }
     }
 }
