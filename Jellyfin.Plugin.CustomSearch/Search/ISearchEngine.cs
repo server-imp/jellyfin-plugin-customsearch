@@ -29,6 +29,12 @@ public interface ISearchEngine
     void Remove(Guid itemId);
 
     /// <summary>
+    /// Atomically replaces the entire index contents.
+    /// </summary>
+    /// <param name="items">The new index contents.</param>
+    void ReplaceAll(IReadOnlyCollection<SearchIndexItem> items);
+
+    /// <summary>
     /// Marks the engine ready to serve searches.
     /// </summary>
     void MarkReady();

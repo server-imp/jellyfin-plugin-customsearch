@@ -2,6 +2,7 @@ using Jellyfin.Plugin.CustomSearch.Indexing;
 using Jellyfin.Plugin.CustomSearch.Search;
 using MediaBrowser.Controller;
 using MediaBrowser.Controller.Plugins;
+using MediaBrowser.Model.Tasks;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 
@@ -19,5 +20,6 @@ public sealed class PluginServiceRegistrator : IPluginServiceRegistrator
         serviceCollection.AddSingleton<LibraryIndexService>();
         serviceCollection.AddSingleton<IHostedService>(
             provider => provider.GetRequiredService<LibraryIndexService>());
+        serviceCollection.AddSingleton<IScheduledTask, RebuildSearchIndexTask>();
     }
 }

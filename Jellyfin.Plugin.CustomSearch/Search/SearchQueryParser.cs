@@ -11,6 +11,10 @@ namespace Jellyfin.Plugin.CustomSearch.Search;
 /// </summary>
 internal static class SearchQueryParser
 {
+    private const int MaxSearchTermLength = 1024;
+    private const int MaxCriteriaCount = 16;
+    private const int MaxTitleWordCount = 16;
+    private const int MaxCriterionValueCount = 32;
     private static readonly string[] FieldNames = ["genre", "genres", "tag", "tags", "year"];
 
     /// <summary>
@@ -23,6 +27,11 @@ internal static class SearchQueryParser
         if (string.IsNullOrWhiteSpace(searchTerm))
         {
             return new ParsedSearchQuery();
+        }
+
+        if (searchTerm.Length > MaxSearchTermLength)
+        {
+            return new ParsedSearchQuery { IsValid = false };
         }
 
         var criteria = new List<SearchCriterion>();
@@ -45,6 +54,11 @@ internal static class SearchQueryParser
             var valueEnd = nextFieldIndex < 0 ? searchTerm.Length : nextFieldIndex;
             var rawValue = searchTerm[valueStart..valueEnd].Trim();
 
+            if (criteria.Count >= MaxCriteriaCount)
+            {
+                return new ParsedSearchQuery { IsValid = false };
+            }
+
             var criterion = ParseCriterion(field, rawValue);
             if (criterion is null)
             {
@@ -58,7 +72,13 @@ internal static class SearchQueryParser
 
         AppendSegment(titleBuilder, searchTerm, segmentStart, searchTerm.Length);
 
-        var titleWords = SearchTextNormalizer.SplitWords(titleBuilder.ToString())
+        var rawTitleWords = SearchTextNormalizer.SplitWords(titleBuilder.ToString());
+        if (rawTitleWords.Count > MaxTitleWordCount)
+        {
+            return new ParsedSearchQuery { IsValid = false };
+        }
+
+        var titleWords = rawTitleWords
             .Distinct(StringComparer.Ordinal)
             .ToArray();
 
@@ -163,6 +183,11 @@ internal static class SearchQueryParser
         var entries = value.Split(
             ',',
             StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        if (entries.Length > MaxCriterionValueCount)
+        {
+            return null;
+        }
+
         var values = new List<string>();
         var seen = new HashSet<string>(StringComparer.Ordinal);
 

@@ -6,7 +6,7 @@ namespace Jellyfin.Plugin.CustomSearch.Search;
 /// A structured criterion extracted from a search term.
 /// </summary>
 /// <param name="Kind">The criterion kind.</param>
-/// <param name="Values">The normalized values; any value may match.</param>
+/// <param name="Values">The normalized values; all values must match.</param>
 /// <param name="MinYear">The inclusive minimum year for year criteria.</param>
 /// <param name="MaxYear">The inclusive maximum year for year criteria.</param>
 internal sealed record SearchCriterion(

@@ -17,16 +17,28 @@ use an external search service.
     values may contain spaces.
   - `year:` matches an exact year (`1965`), an inclusive range (`1965-1969`), or
     a decade (`90s` for 1990-1999, or `1990s`).
-  - Different criteria are combined with AND, while comma-separated values in one
-    criterion are alternatives. A repeated criterion must also match.
+  - Different criteria are combined with AND, and comma-separated values within a
+    criterion are also combined with AND: `genre:action,comedy` requires both
+    genres, and `tag:mission,secret agent,paris` requires all three tags. A
+    repeated criterion must also match.
   - Genre, tag, and year criteria are case- and accent-insensitive. Invalid
     criteria return no results.
 - Exact title matches rank above title-prefix matches, which rank above other
   word-prefix matches.
 - The provider honours item type include/exclude filters, media type filters,
   parent subtree filters, result limits, and cancellation.
-- `LibraryIndexService` builds the full index in the background after startup and
-  then updates it from `ItemAdded`, `ItemUpdated`, and `ItemRemoved` library events.
+- Title word prefixes, genres, tags, and years are indexed with inverted posting
+  lists. Searches intersect the smallest candidate sets and keep only the top
+  results, so narrow criteria queries avoid scanning the whole library.
+- `LibraryIndexService` builds the full index in the background after startup,
+  retrying failed initial builds, and swaps new snapshots in atomically. Library
+  events are queued and coalesced by item before being applied by a background
+  worker.
+- A scheduled task named **Rebuild CustomSearch index** is available in Jellyfin's
+  Dashboard. It rebuilds the index without taking search offline and runs weekly
+  by default; it can also be triggered manually.
+- Excessive query complexity is rejected safely (more than 16 title words, 16
+  criteria, 32 values per criterion, or 1024 characters).
 - Until the initial build finishes the engine reports `IsReady == false`, so
   `CanSearch` is false and Jellyfin's built-in database search serves searches
   meanwhile.
@@ -53,7 +65,8 @@ dotnet test -c Release
 ```
 
 The xUnit test project covers matching, ranking, type/media/parent filters,
-genre/tag/year criteria, cancellation, and the not-ready case.
+genre/tag/year criteria, index updates/removals/snapshots, a 10,000-item
+candidate-intersection test, cancellation, and the not-ready case.
 
 ## Publish
 
@@ -131,6 +144,7 @@ wizard when using the browser UI), after which you can authenticate through
 - `Jellyfin.Plugin.CustomSearch/Search/` — search engine interface, in-memory
   engine, search index model, and external search provider
 - `Jellyfin.Plugin.CustomSearch/Indexing/` — background library indexing service
+  and scheduled index rebuild task
 - `Jellyfin.Plugin.CustomSearch/PluginServiceRegistrator.cs` — DI service
   registration
 - `Jellyfin.Plugin.CustomSearch.Tests/` — xUnit tests

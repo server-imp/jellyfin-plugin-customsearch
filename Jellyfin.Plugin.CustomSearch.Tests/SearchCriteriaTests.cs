@@ -28,12 +28,15 @@ public class SearchCriteriaTests
         AssertSameIds(
             [actionComedy],
             await FindIdsAsync(engine, "genre:action"));
-        AssertSameIds(
-            [actionComedy, comedy],
+        Assert.Equal(
+            [actionComedy],
             await FindIdsAsync(engine, "genre:action,comedy"));
+        Assert.Equal(
+            [actionComedy],
+            await FindIdsAsync(engine, "GENRE: comedy , ACTION"));
         AssertSameIds(
             [actionComedy, comedy],
-            await FindIdsAsync(engine, "GENRE: comedy , ACTION"));
+            await FindIdsAsync(engine, "genre:comedy"));
         Assert.Equal(
             [scienceFiction],
             await FindIdsAsync(engine, "genres:science fiction"));
@@ -44,23 +47,28 @@ public class SearchCriteriaTests
     public async Task Search_FiltersByTagsIncludingMultiWordValues()
     {
         var engine = ReadyEngine();
+        var allTags = Id("all-tags");
         var mission = Id("mission");
         var secretAgent = Id("secret-agent");
         var paris = Id("paris");
         var amelie = Id("amelie");
         var other = Id("other");
 
+        engine.Index(CreateItem(allTags, "All Tags Movie", tags: ["Mission", "Secret Agent", "Paris"]));
         engine.Index(CreateItem(mission, "Mission Movie", tags: ["Mission"]));
         engine.Index(CreateItem(secretAgent, "Agent Movie", tags: ["Secret Agent"]));
         engine.Index(CreateItem(paris, "Paris Movie", tags: ["Paris"]));
         engine.Index(CreateItem(amelie, "Amelie Movie", tags: ["Amélie"]));
         engine.Index(CreateItem(other, "Other Movie", tags: ["Romance"]));
 
-        AssertSameIds(
-            [mission, secretAgent, paris],
-            await FindIdsAsync(engine, "tag:mission,secret agent,paris"));
         Assert.Equal(
-            [secretAgent],
+            [allTags],
+            await FindIdsAsync(engine, "tag:mission,secret agent,paris"));
+        AssertSameIds(
+            [allTags, mission],
+            await FindIdsAsync(engine, "tag:mission"));
+        AssertSameIds(
+            [allTags, secretAgent],
             await FindIdsAsync(engine, "tag:secret agent"));
         Assert.Equal(
             [amelie],
@@ -113,7 +121,7 @@ public class SearchCriteriaTests
     }
 
     [Fact]
-    public async Task Search_CombinesCriteriaWithAndAndValuesWithOr()
+    public async Task Search_CombinesCriteriaAndValuesWithAnd()
     {
         var engine = ReadyEngine();
         var match = Id("match");
@@ -125,37 +133,40 @@ public class SearchCriteriaTests
         engine.Index(CreateItem(
             match,
             "Match",
-            genres: ["Action"],
-            tags: ["Mission"],
+            genres: ["Action", "Comedy"],
+            tags: ["Mission", "Secret Agent", "Paris"],
             year: 1995));
         engine.Index(CreateItem(
             secondMatch,
             "Second Match",
-            genres: ["Comedy"],
-            tags: ["Paris"],
+            genres: ["Action", "Comedy"],
+            tags: ["Mission", "Secret Agent", "Paris"],
             year: 1990));
         engine.Index(CreateItem(
             wrongGenre,
             "Wrong Genre",
-            genres: ["Drama"],
-            tags: ["Mission"],
+            genres: ["Action"],
+            tags: ["Mission", "Secret Agent", "Paris"],
             year: 1995));
         engine.Index(CreateItem(
             wrongTag,
             "Wrong Tag",
-            genres: ["Action"],
-            tags: ["Other"],
+            genres: ["Action", "Comedy"],
+            tags: ["Mission", "Paris"],
             year: 1995));
         engine.Index(CreateItem(
             wrongYear,
             "Wrong Year",
-            genres: ["Action"],
-            tags: ["Mission"],
+            genres: ["Action", "Comedy"],
+            tags: ["Mission", "Secret Agent", "Paris"],
             year: 2001));
 
         AssertSameIds(
             [match, secondMatch],
             await FindIdsAsync(engine, "genre:action,comedy tag:mission,secret agent,paris year:90s"));
+        AssertSameIds(
+            [match, secondMatch, wrongTag],
+            await FindIdsAsync(engine, "genre:action,comedy year:90s"));
     }
 
     [Fact]
