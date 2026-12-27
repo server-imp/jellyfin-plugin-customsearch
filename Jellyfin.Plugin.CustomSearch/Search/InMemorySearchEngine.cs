@@ -40,7 +40,9 @@ public sealed class InMemorySearchEngine : ISearchEngine
         }
 
         var normalizedTitle = string.Join(' ', words);
-        _items[item.ItemId] = new IndexedItem(item, normalizedTitle, words);
+        var genres = NormalizeMetadataValues(item.Genres);
+        var tags = NormalizeMetadataValues(item.Tags);
+        _items[item.ItemId] = new IndexedItem(item, normalizedTitle, words, genres, tags);
     }
 
     /// <inheritdoc />
@@ -68,14 +70,14 @@ public sealed class InMemorySearchEngine : ISearchEngine
             return Task.FromResult<IReadOnlyList<SearchHit>>([]);
         }
 
-        var queryWords = SearchTextNormalizer.SplitWords(query.SearchTerm);
-        if (queryWords.Count == 0)
+        var parsedQuery = SearchQueryParser.Parse(query.SearchTerm);
+        if (!parsedQuery.IsValid
+            || (parsedQuery.TitleWords.Count == 0 && parsedQuery.Criteria.Count == 0))
         {
             return Task.FromResult<IReadOnlyList<SearchHit>>([]);
         }
 
-        var distinctQueryWords = queryWords.Distinct(StringComparer.Ordinal).ToArray();
-        var normalizedQuery = string.Join(' ', distinctQueryWords);
+        var normalizedQuery = string.Join(' ', parsedQuery.TitleWords);
         var limit = query.Limit ?? DefaultLimit;
         if (limit <= 0)
         {
@@ -88,14 +90,16 @@ public sealed class InMemorySearchEngine : ISearchEngine
             cancellationToken.ThrowIfCancellationRequested();
 
             if (!MatchesFilters(entry.Item, query)
-                || !MatchesAllQueryWords(entry.Words, distinctQueryWords))
+                || !MatchesCriteria(entry, parsedQuery.Criteria)
+                || !MatchesAllQueryWords(entry.Words, parsedQuery.TitleWords))
             {
                 continue;
             }
 
-            matches.Add(new SearchHit(
-                entry.Item.ItemId,
-                Score(entry, normalizedQuery, distinctQueryWords)));
+            var score = parsedQuery.TitleWords.Count == 0
+                ? 0f
+                : Score(entry, normalizedQuery, parsedQuery.TitleWords);
+            matches.Add(new SearchHit(entry.Item.ItemId, score));
         }
 
         var ordered = matches
@@ -135,6 +139,73 @@ public sealed class InMemorySearchEngine : ISearchEngine
         }
 
         return true;
+    }
+
+    private static bool MatchesCriteria(
+        IndexedItem entry,
+        IReadOnlyList<SearchCriterion> criteria)
+    {
+        foreach (var criterion in criteria)
+        {
+            switch (criterion.Kind)
+            {
+                case SearchCriterionKind.Genre:
+                    if (!MatchesAny(entry.Genres, criterion.Values))
+                    {
+                        return false;
+                    }
+
+                    break;
+                case SearchCriterionKind.Tag:
+                    if (!MatchesAny(entry.Tags, criterion.Values))
+                    {
+                        return false;
+                    }
+
+                    break;
+                case SearchCriterionKind.Year:
+                    if (!entry.Item.ProductionYear.HasValue
+                        || entry.Item.ProductionYear.Value < criterion.MinYear
+                        || entry.Item.ProductionYear.Value > criterion.MaxYear)
+                    {
+                        return false;
+                    }
+
+                    break;
+            }
+        }
+
+        return true;
+    }
+
+    private static bool MatchesAny(
+        IReadOnlySet<string> itemValues,
+        IReadOnlyList<string> criterionValues)
+    {
+        foreach (var value in criterionValues)
+        {
+            if (itemValues.Contains(value))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static IReadOnlySet<string> NormalizeMetadataValues(IReadOnlyList<string> values)
+    {
+        var normalized = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var value in values)
+        {
+            var words = SearchTextNormalizer.SplitWords(value);
+            if (words.Count > 0)
+            {
+                normalized.Add(string.Join(' ', words));
+            }
+        }
+
+        return normalized;
     }
 
     private static bool MatchesAllQueryWords(
@@ -225,11 +296,15 @@ public sealed class InMemorySearchEngine : ISearchEngine
         public IndexedItem(
             SearchIndexItem item,
             string normalizedTitle,
-            IReadOnlyList<string> words)
+            IReadOnlyList<string> words,
+            IReadOnlySet<string> genres,
+            IReadOnlySet<string> tags)
         {
             Item = item;
             NormalizedTitle = normalizedTitle;
             Words = words;
+            Genres = genres;
+            Tags = tags;
         }
 
         public SearchIndexItem Item { get; }
@@ -237,5 +312,9 @@ public sealed class InMemorySearchEngine : ISearchEngine
         public string NormalizedTitle { get; }
 
         public IReadOnlyList<string> Words { get; }
+
+        public IReadOnlySet<string> Genres { get; }
+
+        public IReadOnlySet<string> Tags { get; }
     }
 }

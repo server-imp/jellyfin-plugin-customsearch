@@ -33,4 +33,19 @@ public sealed class SearchIndexItem
     /// Gets the IDs of all ancestors, including collection folders.
     /// </summary>
     public IReadOnlySet<Guid> AncestorIds { get; init; } = new HashSet<Guid>();
+
+    /// <summary>
+    /// Gets the item's genres.
+    /// </summary>
+    public IReadOnlyList<string> Genres { get; init; } = [];
+
+    /// <summary>
+    /// Gets the item's tags.
+    /// </summary>
+    public IReadOnlyList<string> Tags { get; init; } = [];
+
+    /// <summary>
+    /// Gets the item's production year, if known.
+    /// </summary>
+    public int? ProductionYear { get; init; }
 }

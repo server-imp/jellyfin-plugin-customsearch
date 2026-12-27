@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Jellyfin.Data.Enums;
@@ -240,7 +241,10 @@ public sealed class LibraryIndexService : IHostedService
             Name = item.Name,
             ItemType = item.GetBaseItemKind(),
             MediaType = item.MediaType,
-            AncestorIds = ancestorIds
+            AncestorIds = ancestorIds,
+            Genres = item.Genres.ToArray(),
+            Tags = item.Tags.ToArray(),
+            ProductionYear = item.ProductionYear
         });
 
         return true;

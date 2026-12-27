@@ -9,6 +9,18 @@ use an external search service.
 - Search is case- and accent-insensitive.
 - Every query word must match the prefix of a word in an item's name, in any order
   (for example, `knight dark` finds `The Dark Knight`).
+- Structured criteria can be combined with title words and with each other, either
+  as a criteria-only search or alongside a title query, for example:
+  `genre:action,comedy tag:mission,secret agent,paris year:90s`.
+  - `genre:` (or `genres:`) matches any comma-separated genre on the item.
+  - `tag:` (or `tags:`) matches any comma-separated tag on the item; unquoted tag
+    values may contain spaces.
+  - `year:` matches an exact year (`1965`), an inclusive range (`1965-1969`), or
+    a decade (`90s` for 1990-1999, or `1990s`).
+  - Different criteria are combined with AND, while comma-separated values in one
+    criterion are alternatives. A repeated criterion must also match.
+  - Genre, tag, and year criteria are case- and accent-insensitive. Invalid
+    criteria return no results.
 - Exact title matches rank above title-prefix matches, which rank above other
   word-prefix matches.
 - The provider honours item type include/exclude filters, media type filters,
@@ -41,7 +53,7 @@ dotnet test -c Release
 ```
 
 The xUnit test project covers matching, ranking, type/media/parent filters,
-cancellation, and the not-ready case.
+genre/tag/year criteria, cancellation, and the not-ready case.
 
 ## Publish
 
