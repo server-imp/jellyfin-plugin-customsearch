@@ -29,4 +29,5 @@ You are inside a Podman container with no Docker or Podman. Jellyfin 12.4 is at 
 - The engine stays behind `ISearchEngine` so it can be swapped.
 - Keep the template's analyzers on and warnings as errors.
 - Do not log user IDs or search terms above Debug level.
+- Keep `docs/query-examples.md` current when query syntax, searchable metadata, filters, or ranking change; examples must remain valid.
 - Say what you verified and what you did not.

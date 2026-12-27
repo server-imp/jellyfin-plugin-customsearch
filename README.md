@@ -40,6 +40,7 @@ use an external search service.
     `tag:"secret agent"`, `genre:"science fiction"`, `tag:secret\ agent`.
   - Title words can appear before or after criteria; for example,
     `genre:action dark knight` and `dark knight year:90s` both work.
+  - See [docs/query-examples.md](docs/query-examples.md) for terse, copy-pasteable examples.
   - Genre, tag, year, actor, director, and studio criteria are case- and
     accent-insensitive. Invalid criteria return no results.
 - Exact title matches rank above title-prefix matches, which rank above other
@@ -175,6 +176,7 @@ wizard when using the browser UI), after which you can authenticate through
   registration
 - `Jellyfin.Plugin.CustomSearch.Tests/` — xUnit tests
 - `docs/search-provider.md` — notes on Jellyfin 12.4 search provider behaviour
+- `docs/query-examples.md` — copy-pasteable example queries
 
 ## License
 
