@@ -1,7 +1,7 @@
 ---
 name: "CustomSearch"
 guid: "991fb59e-b1e1-4d42-b338-f972e9d51085"
-version: "1.2.0.0"
+version: "1.2.1.0"
 targetAbi: "12.4.0.0"
 framework: "net10.0"
 overview: "Local in-memory search provider for Jellyfin"
@@ -13,5 +13,4 @@ owner: "jellyfin"
 artifacts:
 - "Jellyfin.Plugin.CustomSearch.dll"
 changelog: >
-  Add genre, tag, and year search criteria, scaled inverted indexing,
-  and a scheduled index rebuild task.
+  Exclude episodes from search indexing and results.
