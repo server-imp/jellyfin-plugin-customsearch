@@ -410,7 +410,11 @@ public sealed class LibraryIndexService : IHostedService, IDisposable
 
     private SearchIndexItem? CreateSearchItem(BaseItem item)
     {
-        if (item.Id == Guid.Empty || item.IsVirtualItem || string.IsNullOrWhiteSpace(item.Name))
+        var itemType = item.GetBaseItemKind();
+        if (item.Id == Guid.Empty
+            || item.IsVirtualItem
+            || string.IsNullOrWhiteSpace(item.Name)
+            || itemType == BaseItemKind.Episode)
         {
             return null;
         }
@@ -435,7 +439,7 @@ public sealed class LibraryIndexService : IHostedService, IDisposable
         {
             ItemId = item.Id,
             Name = item.Name,
-            ItemType = item.GetBaseItemKind(),
+            ItemType = itemType,
             MediaType = item.MediaType,
             AncestorIds = ancestorIds,
             Genres = item.Genres.ToArray(),

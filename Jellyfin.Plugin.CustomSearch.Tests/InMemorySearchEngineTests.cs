@@ -62,25 +62,25 @@ public class InMemorySearchEngineTests
     {
         var engine = ReadyEngine();
         var movie = Id("movie");
-        var episode = Id("episode");
+        var series = Id("series");
         var audio = Id("audio");
 
         engine.Index(CreateItem(movie, "Dark Knight Movie", BaseItemKind.Movie, MediaType.Video));
-        engine.Index(CreateItem(episode, "Dark Knight Episode", BaseItemKind.Episode, MediaType.Video));
+        engine.Index(CreateItem(series, "Dark Knight Series", BaseItemKind.Series, MediaType.Video));
         engine.Index(CreateItem(audio, "Dark Knight Audio", BaseItemKind.Audio, MediaType.Audio));
 
         Assert.Equal(
             [movie],
             await FindIdsAsync(engine, Query("dark knight", include: [BaseItemKind.Movie])));
         AssertSameIds(
-            [episode, audio],
+            [series, audio],
             await FindIdsAsync(engine, Query("dark knight", exclude: [BaseItemKind.Movie])));
         Assert.Equal(
-            [episode],
+            [series],
             await FindIdsAsync(engine, Query(
                 "dark knight",
-                include: [BaseItemKind.Episode],
-                exclude: [BaseItemKind.Episode])));
+                include: [BaseItemKind.Series],
+                exclude: [BaseItemKind.Series])));
         Assert.Equal(
             [audio],
             await FindIdsAsync(engine, Query("dark knight", media: [MediaType.Audio])));
@@ -89,11 +89,29 @@ public class InMemorySearchEngineTests
             include: [BaseItemKind.Movie],
             media: [MediaType.Audio])));
         Assert.Equal(
-            [episode],
+            [series],
             await FindIdsAsync(engine, Query(
                 "dark knight",
-                include: [BaseItemKind.Episode],
+                include: [BaseItemKind.Series],
                 media: [MediaType.Video])));
+    }
+
+    [Fact]
+    public async Task Search_NeverReturnsEpisodes()
+    {
+        var engine = ReadyEngine();
+        var movie = Id("movie");
+        var episode = Id("episode");
+
+        engine.Index(CreateItem(movie, "Dark Knight Movie", BaseItemKind.Movie, MediaType.Video));
+        engine.Index(CreateItem(episode, "Dark Knight Episode", BaseItemKind.Episode, MediaType.Video));
+
+        Assert.Equal(
+            [movie],
+            await FindIdsAsync(engine, "dark knight"));
+        Assert.Empty(await FindIdsAsync(engine, Query(
+            "dark knight",
+            include: [BaseItemKind.Episode])));
     }
 
     [Fact]
@@ -104,20 +122,20 @@ public class InMemorySearchEngineTests
         var season = Id("season");
         var libraryB = Id("library-b");
         var movie = Id("movie");
-        var episode = Id("episode");
+        var series = Id("series");
         var otherMovie = Id("other-movie");
         var person = Id("person");
 
         engine.Index(CreateItem(movie, "Dark Knight Movie", ancestors: [libraryA]));
-        engine.Index(CreateItem(episode, "Dark Knight Episode", BaseItemKind.Episode, ancestors: [season, libraryA]));
+        engine.Index(CreateItem(series, "Dark Knight Series", BaseItemKind.Series, ancestors: [season, libraryA]));
         engine.Index(CreateItem(otherMovie, "Dark Knight Other", ancestors: [libraryB]));
         engine.Index(CreateItem(person, "Dark Knight Person", BaseItemKind.Person, MediaType.Unknown));
 
         AssertSameIds(
-            [movie, episode],
+            [movie, series],
             await FindIdsAsync(engine, Query("dark knight", parent: libraryA)));
         Assert.Equal(
-            [episode],
+            [series],
             await FindIdsAsync(engine, Query("dark knight", parent: season)));
         Assert.Equal(
             [otherMovie],

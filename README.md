@@ -25,6 +25,7 @@ use an external search service.
     criteria return no results.
 - Exact title matches rank above title-prefix matches, which rank above other
   word-prefix matches.
+- Episodes are skipped during indexing and never returned in search results.
 - The provider honours item type include/exclude filters, media type filters,
   parent subtree filters, result limits, and cancellation.
 - Title word prefixes, genres, tags, and years are indexed with inverted posting

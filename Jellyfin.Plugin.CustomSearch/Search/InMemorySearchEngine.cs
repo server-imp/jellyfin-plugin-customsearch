@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using Jellyfin.Data.Enums;
 using MediaBrowser.Controller.Library;
 
 namespace Jellyfin.Plugin.CustomSearch.Search;
@@ -380,6 +381,11 @@ public sealed class InMemorySearchEngine : ISearchEngine, IDisposable
 
     private static bool MatchesFilters(SearchIndexItem item, SearchProviderQuery query)
     {
+        if (item.ItemType == BaseItemKind.Episode)
+        {
+            return false;
+        }
+
         if (query.IncludeItemTypes.Length > 0)
         {
             if (!query.IncludeItemTypes.Contains(item.ItemType))
