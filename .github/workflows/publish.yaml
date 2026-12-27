@@ -1,18 +1,79 @@
-name: '🚀 Publish Plugin'
+name: '📦 Publish Plugin Repository Release'
 
 on:
-  release:
-    types:
-      - released
-  workflow_dispatch:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
 
 jobs:
-  call:
-    uses: jellyfin/jellyfin-meta-plugins/.github/workflows/publish.yaml@master
-    with:
-      version: ${{ github.event.release.tag_name }}
-      is-unstable: ${{ github.event.release.prerelease }}
-    secrets:
-      deploy-host: ${{ secrets.DEPLOY_HOST }}
-      deploy-user: ${{ secrets.DEPLOY_USER }}
-      deploy-key: ${{ secrets.DEPLOY_KEY }}
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Build and package plugin
+        shell: bash
+        run: |
+          set -euo pipefail
+          VERSION="${GITHUB_REF_NAME#v}"
+          BUILD_YAML_VERSION="$(sed -n 's/^version: "\(.*\)"$/\1/p' build.yaml)"
+          PROPS_VERSION="$(sed -n 's/.*<Version>\(.*\)<\/Version>.*/\1/p' Directory.Build.props | head -n 1)"
+
+          if [ "$VERSION" != "$BUILD_YAML_VERSION" ] || [ "$VERSION" != "$PROPS_VERSION" ]; then
+            echo "Tag version $VERSION does not match build.yaml ($BUILD_YAML_VERSION) or Directory.Build.props ($PROPS_VERSION)."
+            exit 1
+          fi
+
+          dotnet publish Jellyfin.Plugin.CustomSearch -c Release -o artifacts
+
+          ZIP_NAME="Jellyfin.Plugin.CustomSearch_${VERSION}.zip"
+          rm -f "$ZIP_NAME"
+          zip -j "$ZIP_NAME" artifacts/Jellyfin.Plugin.CustomSearch.dll
+
+          CHECKSUM="$(md5sum "$ZIP_NAME" | awk '{print toupper($1)}')"
+          TIMESTAMP="$(date -u +'%Y-%m-%dT%H:%M:%SZ')"
+          SOURCE_URL="https://github.com/${GITHUB_REPOSITORY}/releases/download/${GITHUB_REF_NAME}/${ZIP_NAME}"
+
+          cat > manifest.json <<EOF
+          [
+            {
+              "name": "CustomSearch",
+              "description": "Replaces Jellyfin search results with an in-memory, accent- and case-insensitive word-prefix search index maintained from library events.",
+              "overview": "Local in-memory search provider for Jellyfin",
+              "owner": "server-imp",
+              "category": "General",
+              "guid": "991fb59e-b1e1-4d42-b338-f972e9d51085",
+              "versions": [
+                {
+                  "version": "${VERSION}",
+                  "changelog": "Release ${GITHUB_REF_NAME}.",
+                  "targetAbi": "12.4.0.0",
+                  "sourceUrl": "${SOURCE_URL}",
+                  "checksum": "${CHECKSUM}",
+                  "timestamp": "${TIMESTAMP}"
+                }
+              ]
+            }
+          ]
+          EOF
+
+          echo "ZIP_NAME=$ZIP_NAME" >> "$GITHUB_ENV"
+
+      - name: Create GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh release create "$GITHUB_REF_NAME" \
+            "$ZIP_NAME" \
+            manifest.json \
+            --title "$GITHUB_REF_NAME" \
+            --notes "Jellyfin CustomSearch ${GITHUB_REF_NAME#v}."

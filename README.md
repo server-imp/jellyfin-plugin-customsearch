@@ -53,7 +53,33 @@ This produces `artifacts/Jellyfin.Plugin.CustomSearch.dll`. Jellyfin's assemblie
 are compile-only (`ExcludeAssets>runtime</ExcludeAssets>`), so no Jellyfin DLLs
 are included in the output.
 
-## Install
+## Install through a Jellyfin plugin repository
+
+Pushing a version tag such as `v1.0.0.0` runs
+`.github/workflows/publish.yaml`, which builds the plugin, packages
+`Jellyfin.Plugin.CustomSearch_<version>.zip`, generates a matching checksummed
+`manifest.json`, and publishes both as GitHub release assets.
+
+Add this URL as a plugin repository in Jellyfin (**Dashboard → Plugins →
+Repositories**):
+
+```text
+https://github.com/server-imp/jellyfin-plugin-customsearch/releases/latest/download/manifest.json
+```
+
+Then refresh the catalog, install **CustomSearch** under **General**, and restart
+Jellyfin when prompted. The tag version must match the version in both `build.yaml`
+and `Directory.Build.props`; the release workflow fails if they differ.
+
+To cut a new release, update the version in `build.yaml` and
+`Directory.Build.props`, commit, create an annotated tag such as `v1.0.0.0`, and
+push the commit and tag:
+
+```bash
+git push --follow-tags
+```
+
+## Install manually
 
 1. Create a `CustomSearch` folder in your Jellyfin server's plugins directory
    (for example `~/.local/share/jellyfin/plugins/CustomSearch/` on a default
