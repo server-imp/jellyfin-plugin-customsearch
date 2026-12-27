@@ -21,6 +21,11 @@ internal enum SearchCriterionKind
     Year,
 
     /// <summary>
+    /// Matches one of the listed Jellyfin item types.
+    /// </summary>
+    Type,
+
+    /// <summary>
     /// Matches one of the listed actor names.
     /// </summary>
     Actor,

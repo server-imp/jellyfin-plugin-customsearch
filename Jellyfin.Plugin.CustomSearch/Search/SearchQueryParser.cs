@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
 using System.Text;
+using Jellyfin.Data.Enums;
 
 namespace Jellyfin.Plugin.CustomSearch.Search;
 
@@ -21,6 +22,8 @@ internal static class SearchQueryParser
         "genres",
         "tag",
         "tags",
+        "type",
+        "types",
         "year",
         "actor",
         "actors",
@@ -48,6 +51,8 @@ internal static class SearchQueryParser
         }
 
         var criteria = new List<SearchCriterion>();
+        var excludedTitleTerms = new List<string>();
+        var excludedWordCount = 0;
         var titleBuilder = new StringBuilder();
         var segmentStart = 0;
         var index = 0;
@@ -91,10 +96,45 @@ internal static class SearchQueryParser
                 }
 
                 criteria.Add(criterion);
-                AppendSegment(titleBuilder, trailingTitle, 0, trailingTitle.Length);
+                if (!ProcessTitleSegment(
+                        trailingTitle,
+                        titleBuilder,
+                        excludedTitleTerms,
+                        ref excludedWordCount))
+                {
+                    return new ParsedSearchQuery { IsValid = false };
+                }
+
                 segmentStart = valueEnd;
                 index = valueEnd;
                 inQuotes = false;
+                continue;
+            }
+
+            if (!inQuotes
+                && TryReadNegativeTitleTerm(
+                    searchTerm,
+                    index,
+                    out var rawNegativeTerm,
+                    out var negativeEnd,
+                    out var malformed))
+            {
+                if (malformed)
+                {
+                    return new ParsedSearchQuery { IsValid = false };
+                }
+
+                AppendSegment(titleBuilder, searchTerm, segmentStart, index);
+                if (!AddExcludedTerm(
+                        rawNegativeTerm,
+                        excludedTitleTerms,
+                        ref excludedWordCount))
+                {
+                    return new ParsedSearchQuery { IsValid = false };
+                }
+
+                segmentStart = negativeEnd;
+                index = negativeEnd;
                 continue;
             }
 
@@ -104,7 +144,7 @@ internal static class SearchQueryParser
         AppendSegment(titleBuilder, searchTerm, segmentStart, searchTerm.Length);
 
         var rawTitleWords = SearchTextNormalizer.SplitWords(titleBuilder.ToString());
-        if (rawTitleWords.Count > MaxTitleWordCount)
+        if (rawTitleWords.Count + excludedWordCount > MaxTitleWordCount)
         {
             return new ParsedSearchQuery { IsValid = false };
         }
@@ -116,7 +156,8 @@ internal static class SearchQueryParser
         return new ParsedSearchQuery
         {
             TitleWords = titleWords,
-            Criteria = criteria
+            Criteria = criteria,
+            ExcludedTitleTerms = excludedTitleTerms
         };
     }
 
@@ -137,6 +178,170 @@ internal static class SearchQueryParser
         }
 
         builder.Append(input, startIndex, endIndex - startIndex);
+    }
+
+    private static bool ProcessTitleSegment(
+        string segment,
+        StringBuilder titleBuilder,
+        List<string> excludedTitleTerms,
+        ref int excludedWordCount)
+    {
+        if (segment.Length == 0)
+        {
+            return true;
+        }
+
+        var segmentStart = 0;
+        var index = 0;
+        var inQuotes = false;
+
+        while (index < segment.Length)
+        {
+            var character = segment[index];
+            if (character == '\\' && index + 1 < segment.Length)
+            {
+                index += 2;
+                continue;
+            }
+
+            if (character == '"')
+            {
+                inQuotes = !inQuotes;
+                index++;
+                continue;
+            }
+
+            if (!inQuotes
+                && TryReadNegativeTitleTerm(
+                    segment,
+                    index,
+                    out var rawNegativeTerm,
+                    out var negativeEnd,
+                    out var malformed))
+            {
+                if (malformed)
+                {
+                    return false;
+                }
+
+                AppendSegment(titleBuilder, segment, segmentStart, index);
+                if (!AddExcludedTerm(
+                        rawNegativeTerm,
+                        excludedTitleTerms,
+                        ref excludedWordCount))
+                {
+                    return false;
+                }
+
+                segmentStart = negativeEnd;
+                index = negativeEnd;
+                continue;
+            }
+
+            index++;
+        }
+
+        AppendSegment(titleBuilder, segment, segmentStart, segment.Length);
+        return true;
+    }
+
+    private static bool AddExcludedTerm(
+        string rawTerm,
+        List<string> excludedTitleTerms,
+        ref int excludedWordCount)
+    {
+        var words = SearchTextNormalizer.SplitWords(rawTerm);
+        if (words.Count == 0)
+        {
+            return false;
+        }
+
+        excludedWordCount += words.Count;
+        excludedTitleTerms.Add(string.Join(' ', words));
+        return true;
+    }
+
+    private static bool TryReadNegativeTitleTerm(
+        string input,
+        int index,
+        out string rawTerm,
+        out int nextIndex,
+        out bool malformed)
+    {
+        rawTerm = string.Empty;
+        nextIndex = index;
+        malformed = false;
+
+        if (input[index] != '-'
+            || (index > 0 && !char.IsWhiteSpace(input[index - 1])))
+        {
+            return false;
+        }
+
+        var start = index + 1;
+        if (start >= input.Length || char.IsWhiteSpace(input[start]))
+        {
+            return false;
+        }
+
+        var builder = new StringBuilder();
+        if (input[start] == '"')
+        {
+            var cursor = start + 1;
+            while (cursor < input.Length)
+            {
+                var character = input[cursor];
+                if (character == '\\' && cursor + 1 < input.Length)
+                {
+                    builder.Append(input[cursor + 1]);
+                    cursor += 2;
+                    continue;
+                }
+
+                if (character == '"')
+                {
+                    cursor++;
+                    rawTerm = builder.ToString();
+                    nextIndex = cursor;
+                    if (rawTerm.Length == 0)
+                    {
+                        malformed = true;
+                    }
+
+                    return true;
+                }
+
+                builder.Append(character);
+                cursor++;
+            }
+
+            malformed = true;
+            return true;
+        }
+
+        var position = start;
+        while (position < input.Length)
+        {
+            var character = input[position];
+            if (character == '\\' && position + 1 < input.Length)
+            {
+                builder.Append(input[position + 1]);
+                position += 2;
+                continue;
+            }
+
+            if (char.IsWhiteSpace(character))
+            {
+                break;
+            }
+
+            builder.Append(character);
+            position++;
+        }
+
+        rawTerm = builder.ToString();
+        nextIndex = position;
+        return rawTerm.Length > 0;
     }
 
     private static int FindNextField(string input, int startIndex)
@@ -274,6 +479,9 @@ internal static class SearchQueryParser
                     rawValue,
                     out criterion,
                     out trailingTitle);
+            case "type":
+            case "types":
+                return TryParseTypeCriterion(negated, rawValue, out criterion, out trailingTitle);
             case "year":
                 return TryParseYearCriterion(negated, rawValue, out criterion, out trailingTitle);
             default:
@@ -326,7 +534,9 @@ internal static class SearchQueryParser
                 continue;
             }
 
-            var normalized = string.Join(' ', words);
+            var normalized = SearchMetadataAliases.NormalizeValue(
+                kind,
+                string.Join(' ', words));
             if (seen.Add(normalized))
             {
                 values.Add(normalized);
@@ -339,6 +549,98 @@ internal static class SearchQueryParser
         }
 
         criterion = new SearchCriterion(kind, values, [], negated);
+        return true;
+    }
+
+    private static bool TryParseTypeCriterion(
+        bool negated,
+        string rawValue,
+        out SearchCriterion criterion,
+        out string trailingTitle)
+    {
+        criterion = null!;
+        trailingTitle = string.Empty;
+
+        var parts = SplitCommaParts(rawValue);
+        if (parts.Count > MaxCriterionValueCount)
+        {
+            return false;
+        }
+
+        var values = new List<string>();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+
+        for (var index = 0; index < parts.Count; index++)
+        {
+            string rawEntry;
+            if (index < parts.Count - 1)
+            {
+                rawEntry = parts[index];
+            }
+            else
+            {
+                if (string.IsNullOrWhiteSpace(parts[index]))
+                {
+                    continue;
+                }
+
+                if (!TrySplitLastValue(parts[index], out rawEntry, out trailingTitle))
+                {
+                    return false;
+                }
+            }
+
+            if (!TryNormalizeItemType(rawEntry, out var typeKey))
+            {
+                return false;
+            }
+
+            if (seen.Add(typeKey))
+            {
+                values.Add(typeKey);
+            }
+        }
+
+        if (values.Count == 0)
+        {
+            return false;
+        }
+
+        criterion = new SearchCriterion(SearchCriterionKind.Type, values, [], negated);
+        return true;
+    }
+
+    private static bool TryNormalizeItemType(string value, out string typeKey)
+    {
+        typeKey = string.Empty;
+        var words = SearchTextNormalizer.SplitWords(value);
+        if (words.Count == 0)
+        {
+            return false;
+        }
+
+        var normalized = string.Join(" ", words);
+        var alias = normalized switch
+        {
+            "movie" or "movies" => "movie",
+            "series" or "show" or "shows" or "tv show" or "tv shows" => "series",
+            "episode" or "episodes" => "episode",
+            "person" or "people" => "person",
+            "artist" or "artists" or "music artist" or "music artists" => "musicartist",
+            "album" or "albums" or "music album" or "music albums" => "musicalbum",
+            "boxset" or "box set" or "boxsets" or "box sets" => "boxset",
+            "audio" => "audio",
+            "folder" or "folders" => "folder",
+            _ => normalized.Replace(" ", string.Empty, StringComparison.Ordinal)
+        };
+
+        if (!Enum.TryParse<BaseItemKind>(alias, ignoreCase: true, out var kind)
+            || !Enum.IsDefined(kind))
+        {
+            return false;
+        }
+
+        typeKey = kind.ToString().ToLowerInvariant();
         return true;
     }
 

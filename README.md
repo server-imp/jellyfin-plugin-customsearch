@@ -14,17 +14,25 @@ use an external search service.
   as a criteria-only search or alongside a title query, for example:
   `genre:action,comedy tag:mission,secret agent,paris year:90s`.
   - `genre:` (or `genres:`) matches comma-separated genres; all listed genres are
-    required.
+    required. Genre and tag values match normalized word prefixes, so
+    `genre:sci` matches `Science Fiction` and `tag:agent` matches `Secret Agent`.
+    Common aliases such as `sci-fi`/`scifi` → `science fiction` and
+    `rom-com`/`romcom` → `romantic comedy` are applied automatically.
   - `tag:` (or `tags:`) matches comma-separated tags; all listed tags are required.
   - `actor:`, `director:`, and `studio:` (with plural aliases) match people and
     studios. Full names use quotes (`actor:"tom hanks"`), while single name words
     work without quotes (`director:nolan`).
+  - `type:` (or `types:`) filters by Jellyfin item type such as `type:movie` or
+    `type:series`; comma-separated types are alternatives (`type:movie,series`).
+    Episodes remain excluded even with `type:episode`.
   - `year:` supports exact years (`1965`), inclusive ranges (`1965-1969`), decades
     (`90s` for 1990-1999, or `1990s`), comparisons (`year:>=2000`, `year:<1970`,
     `year:>2000`, `year:<=1999`), and comma-separated alternatives
     (`year:1999,2005`).
   - Prefix criteria with `-` to exclude matches: `-genre:horror`, `-tag:christmas`,
-    `-year:90s`, `-actor:nolan`.
+    `-year:90s`, `-type:series`, `-actor:nolan`.
+  - Exclude free-text matches with `-word` or `-"word phrase"`, for example
+    `dark -rises` or `-“dark knight”` (using straight quotes: `-"dark knight"`).
   - Different criteria are combined with AND, and comma-separated values in a
     positive criterion are also combined with AND. Negated comma-separated values
     exclude items matching any listed value.

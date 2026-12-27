@@ -104,10 +104,13 @@ public sealed class InMemorySearchEngine : ISearchEngine, IDisposable
             _lock.EnterReadLock();
             var postingEntries = SumPostingCounts(_data.WordPrefixPostings)
                 + SumPostingCounts(_data.GenrePostings)
+                + SumPostingCounts(_data.GenrePrefixPostings)
                 + SumPostingCounts(_data.TagPostings)
+                + SumPostingCounts(_data.TagPrefixPostings)
                 + SumPostingCounts(_data.ActorPostings)
                 + SumPostingCounts(_data.DirectorPostings)
                 + SumPostingCounts(_data.StudioPostings)
+                + SumPostingCounts(_data.TypePostings)
                 + SumPostingCounts(_data.YearPostings);
 
             return new SearchIndexStatistics(
@@ -118,6 +121,7 @@ public sealed class InMemorySearchEngine : ISearchEngine, IDisposable
                 _data.ActorPostings.Count,
                 _data.DirectorPostings.Count,
                 _data.StudioPostings.Count,
+                _data.TypePostings.Count,
                 _data.YearPostings.Count,
                 postingEntries);
         }
@@ -145,7 +149,9 @@ public sealed class InMemorySearchEngine : ISearchEngine, IDisposable
 
         var parsedQuery = SearchQueryParser.Parse(query.SearchTerm);
         if (!parsedQuery.IsValid
-            || (parsedQuery.TitleWords.Count == 0 && parsedQuery.Criteria.Count == 0))
+            || (parsedQuery.TitleWords.Count == 0
+                && parsedQuery.Criteria.Count == 0
+                && parsedQuery.ExcludedTitleTerms.Count == 0))
         {
             return Task.FromResult<IReadOnlyList<SearchHit>>([]);
         }
@@ -188,11 +194,12 @@ public sealed class InMemorySearchEngine : ISearchEngine, IDisposable
     {
         return criterion.Kind switch
         {
-            SearchCriterionKind.Genre => ResolveTextPostings(data.GenrePostings, criterion.Values),
-            SearchCriterionKind.Tag => ResolveTextPostings(data.TagPostings, criterion.Values),
+            SearchCriterionKind.Genre => ResolvePrefixPostings(data.GenrePrefixPostings, criterion.Values),
+            SearchCriterionKind.Tag => ResolvePrefixPostings(data.TagPrefixPostings, criterion.Values),
             SearchCriterionKind.Actor => ResolveTextPostings(data.ActorPostings, criterion.Values),
             SearchCriterionKind.Director => ResolveTextPostings(data.DirectorPostings, criterion.Values),
             SearchCriterionKind.Studio => ResolveTextPostings(data.StudioPostings, criterion.Values),
+            SearchCriterionKind.Type => ResolveTypePostings(data.TypePostings, criterion.Values),
             SearchCriterionKind.Year => ResolveYearPostings(data, criterion.YearRanges),
             _ => null
         };
@@ -230,6 +237,95 @@ public sealed class InMemorySearchEngine : ISearchEngine, IDisposable
         }
 
         return intersection;
+    }
+
+    private static HashSet<int>? ResolvePrefixPostings(
+        Dictionary<string, HashSet<int>> postings,
+        IReadOnlyList<string> values)
+    {
+        HashSet<int>? intersection = null;
+        foreach (var value in values)
+        {
+            var queryWords = value.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            HashSet<int>? valuePosting = null;
+
+            foreach (var queryWord in queryWords)
+            {
+                if (!postings.TryGetValue(queryWord, out var found))
+                {
+                    return null;
+                }
+
+                if (valuePosting is null)
+                {
+                    if (queryWords.Length == 1)
+                    {
+                        valuePosting = found;
+                    }
+                    else
+                    {
+                        valuePosting = new HashSet<int>(found);
+                    }
+                }
+                else
+                {
+                    valuePosting.IntersectWith(found);
+                    if (valuePosting.Count == 0)
+                    {
+                        return valuePosting;
+                    }
+                }
+            }
+
+            if (valuePosting is null)
+            {
+                return null;
+            }
+
+            if (intersection is null)
+            {
+                if (values.Count == 1)
+                {
+                    return valuePosting;
+                }
+
+                intersection = new HashSet<int>(valuePosting);
+            }
+            else
+            {
+                intersection.IntersectWith(valuePosting);
+                if (intersection.Count == 0)
+                {
+                    return intersection;
+                }
+            }
+        }
+
+        return intersection;
+    }
+
+    private static HashSet<int>? ResolveTypePostings(
+        Dictionary<string, HashSet<int>> postings,
+        IReadOnlyList<string> values)
+    {
+        HashSet<int>? union = null;
+        foreach (var value in values)
+        {
+            if (!postings.TryGetValue(value, out var found))
+            {
+                continue;
+            }
+
+            if (values.Count == 1)
+            {
+                return found;
+            }
+
+            union ??= new HashSet<int>();
+            union.UnionWith(found);
+        }
+
+        return union;
     }
 
     private static HashSet<int>? ResolveYearPostings(IndexData data, IReadOnlyList<SearchYearRange> ranges)
@@ -307,10 +403,13 @@ public sealed class InMemorySearchEngine : ISearchEngine, IDisposable
         }
 
         AddMetadataPostings(data.GenrePostings, genres, internalId);
+        AddMetadataWordPrefixPostings(data.GenrePrefixPostings, genres, internalId);
         AddMetadataPostings(data.TagPostings, tags, internalId);
+        AddMetadataWordPrefixPostings(data.TagPrefixPostings, tags, internalId);
         AddNamePostings(data.ActorPostings, actors, internalId);
         AddNamePostings(data.DirectorPostings, directors, internalId);
         AddNamePostings(data.StudioPostings, studios, internalId);
+        AddPosting(data.TypePostings, GetTypeKey(item.ItemType), internalId);
 
         if (item.ProductionYear.HasValue)
         {
@@ -336,10 +435,13 @@ public sealed class InMemorySearchEngine : ISearchEngine, IDisposable
         }
 
         RemoveMetadataPostings(data.GenrePostings, entry.Genres, entry.InternalId);
+        RemoveMetadataWordPrefixPostings(data.GenrePrefixPostings, entry.Genres, entry.InternalId);
         RemoveMetadataPostings(data.TagPostings, entry.Tags, entry.InternalId);
+        RemoveMetadataWordPrefixPostings(data.TagPrefixPostings, entry.Tags, entry.InternalId);
         RemoveNamePostings(data.ActorPostings, entry.Actors, entry.InternalId);
         RemoveNamePostings(data.DirectorPostings, entry.Directors, entry.InternalId);
         RemoveNamePostings(data.StudioPostings, entry.Studios, entry.InternalId);
+        RemovePosting(data.TypePostings, GetTypeKey(entry.Item.ItemType), entry.InternalId);
 
         if (entry.Item.ProductionYear.HasValue)
         {
@@ -399,6 +501,40 @@ public sealed class InMemorySearchEngine : ISearchEngine, IDisposable
         foreach (var value in values)
         {
             RemovePosting(postings, value, internalId);
+        }
+    }
+
+    private static void AddMetadataWordPrefixPostings(
+        Dictionary<string, HashSet<int>> postings,
+        IReadOnlyList<string> values,
+        int internalId)
+    {
+        foreach (var value in values)
+        {
+            foreach (var word in value.Split(' ', StringSplitOptions.RemoveEmptyEntries))
+            {
+                for (var length = 1; length <= word.Length; length++)
+                {
+                    AddPosting(postings, word[..length], internalId);
+                }
+            }
+        }
+    }
+
+    private static void RemoveMetadataWordPrefixPostings(
+        Dictionary<string, HashSet<int>> postings,
+        IReadOnlyList<string> values,
+        int internalId)
+    {
+        foreach (var value in values)
+        {
+            foreach (var word in value.Split(' ', StringSplitOptions.RemoveEmptyEntries))
+            {
+                for (var length = 1; length <= word.Length; length++)
+                {
+                    RemovePosting(postings, word[..length], internalId);
+                }
+            }
         }
     }
 
@@ -531,35 +667,42 @@ public sealed class InMemorySearchEngine : ISearchEngine, IDisposable
             switch (criterion.Kind)
             {
                 case SearchCriterionKind.Genre:
-                    if (ContainsAny(entry.Genres, criterion.Values))
+                    if (ContainsAnyPrefixValue(entry.Genres, criterion.Values))
                     {
                         return false;
                     }
 
                     break;
                 case SearchCriterionKind.Tag:
-                    if (ContainsAny(entry.Tags, criterion.Values))
+                    if (ContainsAnyPrefixValue(entry.Tags, criterion.Values))
                     {
                         return false;
                     }
 
                     break;
                 case SearchCriterionKind.Actor:
-                    if (ContainsAny(entry.Actors, criterion.Values))
+                    if (ContainsAnyName(entry.Actors, criterion.Values))
                     {
                         return false;
                     }
 
                     break;
                 case SearchCriterionKind.Director:
-                    if (ContainsAny(entry.Directors, criterion.Values))
+                    if (ContainsAnyName(entry.Directors, criterion.Values))
                     {
                         return false;
                     }
 
                     break;
                 case SearchCriterionKind.Studio:
-                    if (ContainsAny(entry.Studios, criterion.Values))
+                    if (ContainsAnyName(entry.Studios, criterion.Values))
+                    {
+                        return false;
+                    }
+
+                    break;
+                case SearchCriterionKind.Type:
+                    if (ContainsValue(criterion.Values, GetTypeKey(entry.Item.ItemType)))
                     {
                         return false;
                     }
@@ -579,6 +722,24 @@ public sealed class InMemorySearchEngine : ISearchEngine, IDisposable
         return true;
     }
 
+    private static bool ContainsValue(IReadOnlyList<string> values, string value)
+    {
+        foreach (var candidate in values)
+        {
+            if (string.Equals(candidate, value, StringComparison.Ordinal))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static string GetTypeKey(BaseItemKind itemType)
+    {
+        return itemType.ToString().ToLowerInvariant();
+    }
+
     private static bool MatchesAnyYearRange(IReadOnlyList<SearchYearRange> ranges, int year)
     {
         foreach (var range in ranges)
@@ -592,22 +753,163 @@ public sealed class InMemorySearchEngine : ISearchEngine, IDisposable
         return false;
     }
 
-    private static bool ContainsAny(
+    private static bool ContainsAnyPrefixValue(
         IReadOnlyList<string> itemValues,
         IReadOnlyList<string> criterionValues)
     {
+        foreach (var criterionValue in criterionValues)
+        {
+            if (ContainsPrefixPhrase(itemValues, criterionValue))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static bool ContainsPrefixPhrase(
+        IReadOnlyList<string> itemValues,
+        string queryPhrase)
+    {
+        var queryWords = queryPhrase.Split(' ', StringSplitOptions.RemoveEmptyEntries);
         foreach (var itemValue in itemValues)
         {
-            foreach (var criterionValue in criterionValues)
+            var itemWords = itemValue.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            var matchesAll = true;
+
+            foreach (var queryWord in queryWords)
+            {
+                var matched = false;
+                foreach (var itemWord in itemWords)
+                {
+                    if (itemWord.StartsWith(queryWord, StringComparison.Ordinal))
+                    {
+                        matched = true;
+                        break;
+                    }
+                }
+
+                if (!matched)
+                {
+                    matchesAll = false;
+                    break;
+                }
+            }
+
+            if (matchesAll)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static bool ContainsAnyName(
+        IReadOnlyList<string> itemValues,
+        IReadOnlyList<string> criterionValues)
+    {
+        foreach (var criterionValue in criterionValues)
+        {
+            foreach (var itemValue in itemValues)
             {
                 if (string.Equals(itemValue, criterionValue, StringComparison.Ordinal))
                 {
                     return true;
                 }
+
+                foreach (var word in itemValue.Split(' ', StringSplitOptions.RemoveEmptyEntries))
+                {
+                    if (string.Equals(word, criterionValue, StringComparison.Ordinal))
+                    {
+                        return true;
+                    }
+                }
             }
         }
 
         return false;
+    }
+
+    private static bool MatchesNegatedTitleTerms(
+        IndexedItem entry,
+        IReadOnlyList<string> excludedTerms)
+    {
+        foreach (var excludedTerm in excludedTerms)
+        {
+            var termWords = excludedTerm.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            var matchesAll = true;
+
+            foreach (var termWord in termWords)
+            {
+                var matched = false;
+                foreach (var searchWord in entry.SearchWords)
+                {
+                    if (searchWord.StartsWith(termWord, StringComparison.Ordinal))
+                    {
+                        matched = true;
+                        break;
+                    }
+                }
+
+                if (!matched)
+                {
+                    matchesAll = false;
+                    break;
+                }
+            }
+
+            if (matchesAll)
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private static bool MatchesPositiveCriteria(
+        IndexedItem entry,
+        IReadOnlyList<SearchCriterion> criteria)
+    {
+        foreach (var criterion in criteria)
+        {
+            switch (criterion.Kind)
+            {
+                case SearchCriterionKind.Genre:
+                    if (!MatchesAllPrefixValues(entry.Genres, criterion.Values))
+                    {
+                        return false;
+                    }
+
+                    break;
+                case SearchCriterionKind.Tag:
+                    if (!MatchesAllPrefixValues(entry.Tags, criterion.Values))
+                    {
+                        return false;
+                    }
+
+                    break;
+            }
+        }
+
+        return true;
+    }
+
+    private static bool MatchesAllPrefixValues(
+        IReadOnlyList<string> itemValues,
+        IReadOnlyList<string> criterionValues)
+    {
+        foreach (var criterionValue in criterionValues)
+        {
+            if (!ContainsPrefixPhrase(itemValues, criterionValue))
+            {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     private static long SumPostingCounts(Dictionary<string, HashSet<int>> postings)
@@ -732,6 +1034,7 @@ public sealed class InMemorySearchEngine : ISearchEngine, IDisposable
     {
         var constraints = new List<HashSet<int>>(
             parsedQuery.TitleWords.Count + parsedQuery.Criteria.Count);
+        var positiveCriteria = new List<SearchCriterion>();
         var negatedCriteria = new List<SearchCriterion>();
 
         foreach (var titleWord in parsedQuery.TitleWords)
@@ -758,6 +1061,7 @@ public sealed class InMemorySearchEngine : ISearchEngine, IDisposable
                 return [];
             }
 
+            positiveCriteria.Add(criterion);
             constraints.Add(posting);
         }
 
@@ -807,7 +1111,9 @@ public sealed class InMemorySearchEngine : ISearchEngine, IDisposable
                 continue;
             }
 
-            if (!MatchesNegatedCriteria(entry, negatedCriteria)
+            if (!MatchesPositiveCriteria(entry, positiveCriteria)
+                || !MatchesNegatedCriteria(entry, negatedCriteria)
+                || !MatchesNegatedTitleTerms(entry, parsedQuery.ExcludedTitleTerms)
                 || !MatchesFilters(entry.Item, query))
             {
                 continue;
@@ -889,13 +1195,19 @@ public sealed class InMemorySearchEngine : ISearchEngine, IDisposable
 
         public Dictionary<string, HashSet<int>> GenrePostings { get; } = new(StringComparer.Ordinal);
 
+        public Dictionary<string, HashSet<int>> GenrePrefixPostings { get; } = new(StringComparer.Ordinal);
+
         public Dictionary<string, HashSet<int>> TagPostings { get; } = new(StringComparer.Ordinal);
+
+        public Dictionary<string, HashSet<int>> TagPrefixPostings { get; } = new(StringComparer.Ordinal);
 
         public Dictionary<string, HashSet<int>> ActorPostings { get; } = new(StringComparer.Ordinal);
 
         public Dictionary<string, HashSet<int>> DirectorPostings { get; } = new(StringComparer.Ordinal);
 
         public Dictionary<string, HashSet<int>> StudioPostings { get; } = new(StringComparer.Ordinal);
+
+        public Dictionary<string, HashSet<int>> TypePostings { get; } = new(StringComparer.Ordinal);
 
         public SortedDictionary<int, HashSet<int>> YearPostings { get; } = [];
 

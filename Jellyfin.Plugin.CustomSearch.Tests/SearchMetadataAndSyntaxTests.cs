@@ -44,6 +44,103 @@ public class SearchMetadataAndSyntaxTests
     }
 
     [Fact]
+    public async Task Search_FiltersByTypeCriterion()
+    {
+        var engine = ReadyEngine();
+        var movie = Id("type-movie");
+        var series = Id("type-series");
+        var audio = Id("type-audio");
+
+        engine.Index(CreateItem(movie, "Action Movie", genres: ["Action"]));
+        engine.Index(CreateItem(
+            series,
+            "Action Series",
+            itemType: BaseItemKind.Series,
+            genres: ["Action"]));
+        engine.Index(CreateItem(
+            audio,
+            "Action Audio",
+            itemType: BaseItemKind.Audio,
+            mediaType: MediaType.Audio,
+            genres: ["Action"]));
+
+        Assert.Equal([movie], await FindIdsAsync(engine, "type:movie"));
+        Assert.Equal([movie], await FindIdsAsync(engine, "type:movies"));
+        Assert.Equal([series], await FindIdsAsync(engine, "type:series"));
+        Assert.Equal([series], await FindIdsAsync(engine, "type:show"));
+        AssertSameIds([movie, series], await FindIdsAsync(engine, "type:movie,series"));
+        Assert.Equal([movie], await FindIdsAsync(engine, "type:movie genre:action"));
+        AssertSameIds([movie, audio], await FindIdsAsync(engine, "-type:series"));
+        Assert.Empty(await FindIdsAsync(engine, "type:episode"));
+        Assert.Empty(await FindIdsAsync(engine, "type:unknown"));
+    }
+
+    [Fact]
+    public async Task Search_SupportsFreeTextNegation()
+    {
+        var engine = ReadyEngine();
+        var darkKnight = Id("neg-dark-knight");
+        var darkKnightRises = Id("neg-dark-knight-rises");
+        var darkComedy = Id("neg-dark-comedy");
+
+        engine.Index(CreateItem(darkKnight, "The Dark Knight", genres: ["Action"]));
+        engine.Index(CreateItem(darkKnightRises, "The Dark Knight Rises", genres: ["Action"]));
+        engine.Index(CreateItem(darkComedy, "Dark Comedy", genres: ["Comedy"]));
+
+        AssertSameIds(
+            [darkKnight, darkComedy],
+            await FindIdsAsync(engine, "dark -rises"));
+        Assert.Equal(
+            [darkComedy],
+            await FindIdsAsync(engine, "-\"dark knight\""));
+        Assert.Equal(
+            [darkKnight],
+            await FindIdsAsync(engine, "genre:action -rises"));
+        Assert.Equal(
+            [darkComedy],
+            await FindIdsAsync(engine, "-knight"));
+        Assert.Equal(
+            [darkKnight],
+            await FindIdsAsync(engine, "genre:action -\"knight rises\""));
+    }
+
+    [Fact]
+    public async Task Search_SupportsGenreTagPrefixesAndAliases()
+    {
+        var engine = ReadyEngine();
+        var sciFi = Id("prefix-scifi");
+        var secretAgent = Id("prefix-secret-agent");
+        var actionComedy = Id("prefix-action-comedy");
+
+        engine.Index(CreateItem(
+            sciFi,
+            "Space Movie",
+            genres: ["Science Fiction"]));
+        engine.Index(CreateItem(
+            secretAgent,
+            "Agent Movie",
+            tags: ["Secret Agent"]));
+        engine.Index(CreateItem(
+            actionComedy,
+            "Funny Action Movie",
+            genres: ["Action", "Comedy"],
+            tags: ["Spy Thriller"]));
+
+        Assert.Equal([sciFi], await FindIdsAsync(engine, "genre:scifi"));
+        Assert.Equal([sciFi], await FindIdsAsync(engine, "genre:sci-fi"));
+        Assert.Equal([sciFi], await FindIdsAsync(engine, "genre:sci"));
+        Assert.Equal([secretAgent], await FindIdsAsync(engine, "tag:agent"));
+        Assert.Equal([secretAgent], await FindIdsAsync(engine, "tag:sec ag"));
+        Assert.Equal([actionComedy], await FindIdsAsync(engine, "genre:act,com"));
+        AssertSameIds(
+            [sciFi, actionComedy],
+            await FindIdsAsync(engine, "-tag:agent"));
+        AssertSameIds(
+            [secretAgent, actionComedy],
+            await FindIdsAsync(engine, "-genre:science"));
+    }
+
+    [Fact]
     public async Task Search_SupportsNegatedCriteria()
     {
         var engine = ReadyEngine();
@@ -282,14 +379,16 @@ public class SearchMetadataAndSyntaxTests
         IReadOnlyList<string>? actors = null,
         IReadOnlyList<string>? directors = null,
         IReadOnlyList<string>? studios = null,
-        float? rating = null)
+        float? rating = null,
+        BaseItemKind itemType = BaseItemKind.Movie,
+        MediaType mediaType = MediaType.Video)
     {
         return new SearchIndexItem
         {
             ItemId = itemId,
             Name = name,
-            ItemType = BaseItemKind.Movie,
-            MediaType = MediaType.Video,
+            ItemType = itemType,
+            MediaType = mediaType,
             Genres = genres ?? [],
             Tags = tags ?? [],
             ProductionYear = year,

@@ -425,7 +425,7 @@ public sealed class LibraryIndexService : IHostedService, IDisposable
     {
         var stats = _engine.GetStatistics();
         _logger.LogInformation(
-            "{Description} complete: {IndexedCount} items indexed ({PeopleCount} people, {MusicArtistCount} music artists). Index statistics: {WordPrefixCount} word prefixes, {GenreCount} genres, {TagCount} tags, {ActorCount} actors, {DirectorCount} directors, {StudioCount} studios, {YearCount} years, {PostingEntryCount} posting entries. Duration: {ElapsedMs} ms",
+            "{Description} complete: {IndexedCount} items indexed ({PeopleCount} people, {MusicArtistCount} music artists). Index statistics: {WordPrefixCount} word prefixes, {GenreCount} genres, {TagCount} tags, {ActorCount} actors, {DirectorCount} directors, {StudioCount} studios, {TypeCount} item types, {YearCount} years, {PostingEntryCount} posting entries. Duration: {ElapsedMs} ms",
             description,
             build.Items.Count,
             build.PeopleCount,
@@ -436,6 +436,7 @@ public sealed class LibraryIndexService : IHostedService, IDisposable
             stats.ActorCount,
             stats.DirectorCount,
             stats.StudioCount,
+            stats.TypeCount,
             stats.YearCount,
             stats.PostingEntryCount,
             Math.Round(elapsed.TotalMilliseconds));

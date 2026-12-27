@@ -15,6 +15,7 @@
                 <ul>
                     <li><code>genre:action</code> / <code>genres:</code> — match genres</li>
                     <li><code>tag:mission</code> / <code>tags:</code> — match tags</li>
+                    <li><code>type:movie</code> / <code>type:series</code> — item type; comma-separated types are alternatives</li>
                     <li><code>year:1999</code> — exact year</li>
                     <li><code>year:1965-1969</code> — inclusive year range</li>
                     <li><code>year:90s</code> or <code>year:1990s</code> — decade</li>
@@ -22,6 +23,7 @@
                     <li><code>year:1999,2005</code> — either year</li>
                     <li><code>actor:"tom hanks"</code> / <code>actor:hanks</code> / <code>director:nolan</code> / <code>studio:a24</code> — people and studios</li>
                     <li><code>-genre:horror</code>, <code>-tag:christmas</code>, <code>-year:90s</code> — exclude matches</li>
+                    <li><code>-knight</code>, <code>-"dark knight"</code> — exclude free-text matches</li>
                 </ul>
 
                 <h2>Combining values</h2>
@@ -30,6 +32,9 @@
                     <li>Comma-separated values in a positive criterion are also combined with AND: <code>genre:action,comedy</code> requires both genres.</li>
                     <li>Negated criteria exclude items matching any listed value: <code>-genre:horror,thriller</code> excludes both horror and thriller.</li>
                     <li>Multiple values in <code>year:</code> are alternatives: <code>year:1999,2005</code> matches either year.</li>
+                    <li>Multiple values in <code>type:</code> are alternatives: <code>type:movie,series</code>.</li>
+                    <li>Genre and tag criteria match normalized word prefixes, so <code>tag:agent</code> matches <code>Secret Agent</code> and <code>genre:sci</code> matches <code>Science Fiction</code>.</li>
+                    <li>Common aliases such as <code>sci-fi</code>/<code>scifi</code> → <code>science fiction</code> and <code>rom-com</code>/<code>romcom</code> → <code>romantic comedy</code> are applied automatically to genre and tag criteria.</li>
                     <li>Use quotes for values containing spaces: <code>tag:"secret agent"</code>, <code>genre:"science fiction"</code>.</li>
                     <li>Title words can appear before or after criteria, for example <code>dark knight year:2000-2010</code>.</li>
                 </ul>
@@ -38,8 +43,11 @@
                 <pre><code>genre:action,comedy year:90s
 tag:mission,secret agent,paris year:1965-1969
 actor:"tom hanks" -genre:horror
+type:movie genre:action,comedy year:90s
 studio:a24 year:&gt;=2010
-dark knight year:90s -tag:christmas</code></pre>
+dark knight year:90s -tag:christmas
+dark knight -rises
+tag:agent -genre:sci</code></pre>
 
                 <h2>Searchable metadata</h2>
                 <p>Plain text search matches item names, original titles, sort titles, studios, actors, and directors. Episodes are excluded from indexing and search results.</p>
