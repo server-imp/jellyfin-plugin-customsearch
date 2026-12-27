@@ -1,3 +1,4 @@
 <Solution>
   <Project Path="Jellyfin.Plugin.CustomSearch/Jellyfin.Plugin.CustomSearch.csproj" />
+  <Project Path="Jellyfin.Plugin.CustomSearch.Tests/Jellyfin.Plugin.CustomSearch.Tests.csproj" />
 </Solution>
