@@ -13,6 +13,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - uses: actions/setup-dotnet@v4
         with:
@@ -41,28 +43,55 @@ jobs:
           TIMESTAMP="$(date -u +'%Y-%m-%dT%H:%M:%SZ')"
           SOURCE_URL="https://github.com/${GITHUB_REPOSITORY}/releases/download/${GITHUB_REF_NAME}/${ZIP_NAME}"
 
-          cat > manifest.json <<EOF
-          [
-            {
-              "name": "CustomSearch",
-              "description": "Replaces Jellyfin search results with an in-memory, accent- and case-insensitive word-prefix search index maintained from library events.",
-              "overview": "Local in-memory search provider for Jellyfin",
-              "owner": "server-imp",
-              "category": "General",
-              "guid": "991fb59e-b1e1-4d42-b338-f972e9d51085",
-              "versions": [
-                {
-                  "version": "${VERSION}",
-                  "changelog": "Release ${GITHUB_REF_NAME}.",
-                  "targetAbi": "12.4.0.0",
-                  "sourceUrl": "${SOURCE_URL}",
-                  "checksum": "${CHECKSUM}",
-                  "timestamp": "${TIMESTAMP}"
-                }
-              ]
-            }
+          PREVIOUS_TAG="$(git describe --tags --abbrev=0 "${GITHUB_REF_NAME}^" 2>/dev/null || true)"
+          if [ -n "$PREVIOUS_TAG" ]; then
+            CHANGELOG_RANGE="${PREVIOUS_TAG}..${GITHUB_REF_NAME}"
+            CHANGELOG_TITLE="Changes since ${PREVIOUS_TAG}"
+          else
+            CHANGELOG_RANGE="$GITHUB_REF_NAME"
+            CHANGELOG_TITLE="Changes"
+          fi
+
+          {
+            echo "## ${CHANGELOG_TITLE}"
+            echo
+            git log --no-merges --invert-grep --grep='^Bump version to ' \
+              --reverse --format='- %s (%h)' "$CHANGELOG_RANGE"
+          } > CHANGELOG.md
+
+          VERSION="$VERSION" SOURCE_URL="$SOURCE_URL" CHECKSUM="$CHECKSUM" TIMESTAMP="$TIMESTAMP" \
+            python3 - <<'PY'
+          import json
+          import os
+
+          with open('CHANGELOG.md', encoding='utf-8') as changelog_file:
+              changelog = changelog_file.read().strip()
+
+          manifest = [
+              {
+                  'name': 'CustomSearch',
+                  'description': 'Replaces Jellyfin search results with an in-memory, accent- and case-insensitive word-prefix search index maintained from library events.',
+                  'overview': 'Local in-memory search provider for Jellyfin',
+                  'owner': 'server-imp',
+                  'category': 'General',
+                  'guid': '991fb59e-b1e1-4d42-b338-f972e9d51085',
+                  'versions': [
+                      {
+                          'version': os.environ['VERSION'],
+                          'changelog': changelog,
+                          'targetAbi': '12.4.0.0',
+                          'sourceUrl': os.environ['SOURCE_URL'],
+                          'checksum': os.environ['CHECKSUM'],
+                          'timestamp': os.environ['TIMESTAMP'],
+                      }
+                  ],
+              }
           ]
-          EOF
+
+          with open('manifest.json', 'w', encoding='utf-8') as manifest_file:
+              json.dump(manifest, manifest_file, indent=2)
+              manifest_file.write('\n')
+          PY
 
           echo "ZIP_NAME=$ZIP_NAME" >> "$GITHUB_ENV"
 
@@ -75,5 +104,5 @@ jobs:
           gh release create "$GITHUB_REF_NAME" \
             "$ZIP_NAME" \
             manifest.json \
-            --title "$GITHUB_REF_NAME" \
-            --notes "Jellyfin CustomSearch ${GITHUB_REF_NAME#v}."
+            --title "Jellyfin CustomSearch ${GITHUB_REF_NAME#v}" \
+            --notes-file CHANGELOG.md

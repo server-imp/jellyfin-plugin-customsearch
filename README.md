@@ -120,7 +120,9 @@ are included in the output.
 Pushing a version tag such as `v1.0.0.0` runs
 `.github/workflows/publish.yaml`, which builds the plugin, packages
 `Jellyfin.Plugin.CustomSearch_<version>.zip`, generates a matching checksummed
-`manifest.json`, and publishes both as GitHub release assets.
+`manifest.json`, and publishes both as GitHub release assets. The release notes
+and manifest changelog are generated from commit subjects since the previous
+version tag (excluding version-bump commits).
 
 Add this URL as a plugin repository in Jellyfin (**Dashboard → Plugins →
 Repositories**):
