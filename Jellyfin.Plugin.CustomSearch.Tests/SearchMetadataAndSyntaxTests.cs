@@ -285,6 +285,127 @@ public class SearchMetadataAndSyntaxTests
     }
 
     [Fact]
+    public async Task Search_RanksCriteriaOnlyResultsByUserRatingWithCriticFallback()
+    {
+        var engine = ReadyEngine();
+        var high = Id("user-high");
+        var userRated = Id("user-rated");
+        var unrated = Id("no-rating");
+
+        engine.Index(CreateItem(
+            high,
+            "High Critic Rated",
+            genres: ["Action"],
+            criticRating: 96f));
+        engine.Index(CreateItem(
+            userRated,
+            "User Rated",
+            genres: ["Action"],
+            rating: 8.1f,
+            criticRating: 25f));
+        engine.Index(CreateItem(unrated, "Unrated", genres: ["Action"]));
+
+        var hits = await engine.SearchAsync(
+            new SearchProviderQuery { SearchTerm = "genre:action" },
+            CancellationToken.None);
+
+        Assert.Equal([high, userRated, unrated], hits.Select(hit => hit.ItemId));
+        Assert.Equal(9.6f, hits[0].Score);
+        Assert.Equal(8.1f, hits[1].Score);
+        Assert.Equal(0f, hits[2].Score);
+    }
+
+    [Fact]
+    public async Task Search_FiltersByRatingComparisonsRangesAndNegation()
+    {
+        var engine = ReadyEngine();
+        var high = Id("rating-high");
+        var medium = Id("rating-medium");
+        var low = Id("rating-low");
+        var exact = Id("rating-exact");
+        var criticHigh = Id("rating-critic-high");
+        var unrated = Id("rating-unrated");
+
+        engine.Index(CreateItem(high, "High", genres: ["Action"], rating: 9.1f));
+        engine.Index(CreateItem(medium, "Medium", genres: ["Action"], rating: 8f));
+        engine.Index(CreateItem(low, "Low", genres: ["Action"], rating: 7.2f));
+        engine.Index(CreateItem(exact, "Exact", genres: ["Action"], rating: 5f));
+        engine.Index(CreateItem(criticHigh, "Critic High", genres: ["Action"], criticRating: 96f));
+        engine.Index(CreateItem(unrated, "Unrated", genres: ["Action"]));
+
+        Assert.Equal([exact], await FindIdsAsync(engine, "rating:5"));
+        AssertSameIds(
+            [high, medium, criticHigh],
+            await FindIdsAsync(engine, "genre:action rating:>=8"));
+        AssertSameIds(
+            [high, criticHigh],
+            await FindIdsAsync(engine, "rating:>8"));
+        AssertSameIds(
+            [low, exact],
+            await FindIdsAsync(engine, "rating:<8"));
+        AssertSameIds(
+            [medium, low, exact],
+            await FindIdsAsync(engine, "rating:<=8"));
+        AssertSameIds(
+            [medium, low],
+            await FindIdsAsync(engine, "rating:7-8"));
+        AssertSameIds(
+            [low, exact, unrated],
+            await FindIdsAsync(engine, "-rating:>=8"));
+        AssertSameIds(
+            [high, criticHigh, exact],
+            await FindIdsAsync(engine, "rating:>=9,5"));
+        Assert.Empty(await FindIdsAsync(engine, "rating:not-a-number"));
+        Assert.Empty(await FindIdsAsync(engine, "rating:11"));
+    }
+
+    [Fact]
+    public async Task Search_SortRandomReturnsSameMatchesInRandomOrder()
+    {
+        var engine = ReadyEngine();
+        var expected = new List<Guid>();
+        for (var index = 0; index < 12; index++)
+        {
+            var itemId = Id($"random-{index:D2}");
+            expected.Add(itemId);
+            engine.Index(CreateItem(
+                itemId,
+                $"Random Movie {index:D2}",
+                genres: ["Action"],
+                rating: 5f + (index * 0.1f)));
+        }
+
+        var baseline = await FindIdsAsync(engine, "genre:action");
+        var observedDifferentOrder = false;
+
+        for (var attempt = 0; attempt < 5; attempt++)
+        {
+            var hits = await engine.SearchAsync(
+                new SearchProviderQuery { SearchTerm = "genre:action sort:random" },
+                CancellationToken.None);
+
+            AssertSameIds(baseline, hits.Select(hit => hit.ItemId));
+            Assert.True(hits.Zip(hits.Skip(1), (left, right) => left.Score > right.Score).All(value => value));
+            if (!hits.Select(hit => hit.ItemId).SequenceEqual(baseline))
+            {
+                observedDifferentOrder = true;
+            }
+        }
+
+        Assert.True(observedDifferentOrder);
+
+        var limited = await FindIdsAsync(engine, "genre:action sort:random", limit: 3);
+        Assert.Equal(3, limited.Count);
+        Assert.Equal(3, limited.Distinct().Count());
+        Assert.All(limited, itemId => Assert.Contains(itemId, expected));
+
+        Assert.Empty(await FindIdsAsync(engine, "genre:action sort:name"));
+        AssertSameIds(
+            baseline,
+            await FindIdsAsync(engine, "random movie sort:random"));
+    }
+
+    [Fact]
     public async Task Index_UpdateRemovesOldMetadataPostings()
     {
         var engine = ReadyEngine();
@@ -380,6 +501,7 @@ public class SearchMetadataAndSyntaxTests
         IReadOnlyList<string>? directors = null,
         IReadOnlyList<string>? studios = null,
         float? rating = null,
+        float? criticRating = null,
         BaseItemKind itemType = BaseItemKind.Movie,
         MediaType mediaType = MediaType.Video)
     {
@@ -396,7 +518,8 @@ public class SearchMetadataAndSyntaxTests
             Actors = actors ?? [],
             Directors = directors ?? [],
             Studios = studios ?? [],
-            CommunityRating = rating
+            CommunityRating = rating,
+            CriticRating = criticRating
         };
     }
 

@@ -21,8 +21,10 @@
                     <li><code>year:90s</code> or <code>year:1990s</code> — decade</li>
                     <li><code>year:&gt;=2000</code>, <code>year:&lt;1970</code>, <code>year:&gt;2000</code>, <code>year:&lt;=1999</code> — comparisons</li>
                     <li><code>year:1999,2005</code> — either year</li>
+                    <li><code>rating:8</code>, <code>rating:&gt;=7</code>, <code>rating:&gt;7</code>, <code>rating:&lt;=8</code>, <code>rating:&lt;5</code>, <code>rating:7-9</code> — external user rating filters</li>
                     <li><code>actor:"tom hanks"</code> / <code>actor:hanks</code> / <code>director:nolan</code> / <code>studio:a24</code> — people and studios</li>
-                    <li><code>-genre:horror</code>, <code>-tag:christmas</code>, <code>-year:90s</code> — exclude matches</li>
+                    <li><code>sort:random</code> — return results in random order</li>
+                    <li><code>-genre:horror</code>, <code>-tag:christmas</code>, <code>-year:90s</code>, <code>-rating:&lt;5</code> — exclude matches</li>
                     <li><code>-knight</code>, <code>-"dark knight"</code> — exclude free-text matches</li>
                 </ul>
 
@@ -45,6 +47,7 @@ tag:mission,secret agent,paris year:1965-1969
 actor:"tom hanks" -genre:horror
 type:movie genre:action,comedy year:90s
 studio:a24 year:&gt;=2010
+rating:&gt;=7 genre:action sort:random
 dark knight year:90s -tag:christmas
 dark knight -rises
 tag:agent -genre:sci</code></pre>

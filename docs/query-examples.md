@@ -19,7 +19,7 @@ combine with AND. Episodes are never returned.
 
 | Query | Demonstrates |
 | --- | --- |
-| `genre:action` | Criteria-only search; rated items rank first |
+| `genre:action` | Criteria-only search; external user-rated items rank first (community rating, then critic rating) |
 | `genre:action,comedy` | Requires both genres |
 | `genre:sci` | Genre word-prefix (`Science Fiction`) |
 | `genre:sci-fi` | Alias (`scifi`, `rom-com`, `romcom`, `kids`, `cartoon` also work) |
@@ -37,6 +37,11 @@ combine with AND. Episodes are never returned.
 | `year:90s` | Decade (`1990s` also works) |
 | `year:>=2000` | Comparison (`>`, `<=`, `<` also work) |
 | `year:1999,2005` | Either year |
+| `rating:8` | Exact external rating (community rating, then critic-rating fallback) |
+| `rating:>=7` | Minimum rating (`>`, `<=`, `<` also work) |
+| `rating:7-9` | Inclusive rating range |
+| `rating:>=9,<5` | Either rating expression |
+| `sort:random` | Randomize result order |
 
 ## Exclusions
 
@@ -47,6 +52,7 @@ combine with AND. Episodes are never returned.
 | `-year:90s` | Exclude a decade |
 | `-type:series` | Exclude an item type |
 | `-actor:nolan` | Exclude a person or studio (`director:`, `studio:` too) |
+| `-rating:<5` | Exclude items matching a rating expression |
 | `-genre:horror,thriller` | Exclude either listed value |
 | `dark -rises` | Exclude a free-text word or prefix |
 | `-"dark knight"` | Exclude a free-text phrase |
@@ -60,12 +66,14 @@ combine with AND. Episodes are never returned.
 | `genre:action,comedy year:90s -tag:christmas` | Criteria, alternatives, and exclusion |
 | `tag:"secret agent" actor:reeves genre:action -year:2020s` | Mixed metadata criteria |
 | `type:movie genre:action,comedy year:90s` | Criteria-only filters |
+| `rating:>=7 genre:action sort:random` | Rating filter with random result order |
 
 ## Notes
 
 - Title words can appear before or after criteria; criteria can be used alone.
 - Positive `genre:` and `tag:` values require every comma-separated value;
-  `type:` and `year:` values are alternatives. Negated values exclude any match.
+  `type:`, `year:`, and `rating:` values are alternatives. Negated values
+  exclude any match. Unrated items do not match positive `rating:` criteria.
 - Field names accept plurals: `genres:`, `tags:`, `types:`, `actors:`,
   `directors:`, `studios:`.
 - Common aliases: `sci-fi`/`scifi` → `Science Fiction`,

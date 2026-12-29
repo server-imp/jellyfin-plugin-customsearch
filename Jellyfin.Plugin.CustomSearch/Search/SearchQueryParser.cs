@@ -25,12 +25,15 @@ internal static class SearchQueryParser
         "type",
         "types",
         "year",
+        "rating",
+        "ratings",
         "actor",
         "actors",
         "director",
         "directors",
         "studio",
-        "studios"
+        "studios",
+        "sort"
     ];
 
     /// <summary>
@@ -53,6 +56,7 @@ internal static class SearchQueryParser
         var criteria = new List<SearchCriterion>();
         var excludedTitleTerms = new List<string>();
         var excludedWordCount = 0;
+        var sortRandom = false;
         var titleBuilder = new StringBuilder();
         var segmentStart = 0;
         var index = 0;
@@ -84,25 +88,46 @@ internal static class SearchQueryParser
                 var valueEnd = nextFieldIndex < 0 ? searchTerm.Length : nextFieldIndex;
                 var rawValue = searchTerm[valueStart..valueEnd];
 
-                if (criteria.Count >= MaxCriteriaCount
-                    || !TryParseCriterion(
-                        field,
-                        negated,
-                        rawValue,
-                        out var criterion,
-                        out var trailingTitle))
+                if (field.Equals("sort", StringComparison.OrdinalIgnoreCase))
                 {
-                    return new ParsedSearchQuery { IsValid = false };
-                }
+                    if (negated
+                        || !TryParseSortField(rawValue, out var trailingTitle))
+                    {
+                        return new ParsedSearchQuery { IsValid = false };
+                    }
 
-                criteria.Add(criterion);
-                if (!ProcessTitleSegment(
-                        trailingTitle,
-                        titleBuilder,
-                        excludedTitleTerms,
-                        ref excludedWordCount))
+                    sortRandom = true;
+                    if (!ProcessTitleSegment(
+                            trailingTitle,
+                            titleBuilder,
+                            excludedTitleTerms,
+                            ref excludedWordCount))
+                    {
+                        return new ParsedSearchQuery { IsValid = false };
+                    }
+                }
+                else
                 {
-                    return new ParsedSearchQuery { IsValid = false };
+                    if (criteria.Count >= MaxCriteriaCount
+                        || !TryParseCriterion(
+                            field,
+                            negated,
+                            rawValue,
+                            out var criterion,
+                            out var trailingTitle))
+                    {
+                        return new ParsedSearchQuery { IsValid = false };
+                    }
+
+                    criteria.Add(criterion);
+                    if (!ProcessTitleSegment(
+                            trailingTitle,
+                            titleBuilder,
+                            excludedTitleTerms,
+                            ref excludedWordCount))
+                    {
+                        return new ParsedSearchQuery { IsValid = false };
+                    }
                 }
 
                 segmentStart = valueEnd;
@@ -157,8 +182,21 @@ internal static class SearchQueryParser
         {
             TitleWords = titleWords,
             Criteria = criteria,
-            ExcludedTitleTerms = excludedTitleTerms
+            ExcludedTitleTerms = excludedTitleTerms,
+            SortRandom = sortRandom
         };
+    }
+
+    private static bool TryParseSortField(string rawValue, out string trailingTitle)
+    {
+        trailingTitle = string.Empty;
+        if (string.IsNullOrWhiteSpace(rawValue)
+            || !TrySplitLastValue(rawValue.Trim(), out var value, out trailingTitle))
+        {
+            return false;
+        }
+
+        return string.Equals(value.Trim(), "random", StringComparison.OrdinalIgnoreCase);
     }
 
     private static void AppendSegment(
@@ -484,6 +522,9 @@ internal static class SearchQueryParser
                 return TryParseTypeCriterion(negated, rawValue, out criterion, out trailingTitle);
             case "year":
                 return TryParseYearCriterion(negated, rawValue, out criterion, out trailingTitle);
+            case "rating":
+            case "ratings":
+                return TryParseRatingCriterion(negated, rawValue, out criterion, out trailingTitle);
             default:
                 return false;
         }
@@ -548,7 +589,7 @@ internal static class SearchQueryParser
             return false;
         }
 
-        criterion = new SearchCriterion(kind, values, [], negated);
+        criterion = new SearchCriterion(kind, values, [], [], negated);
         return true;
     }
 
@@ -606,7 +647,7 @@ internal static class SearchQueryParser
             return false;
         }
 
-        criterion = new SearchCriterion(SearchCriterionKind.Type, values, [], negated);
+        criterion = new SearchCriterion(SearchCriterionKind.Type, values, [], [], negated);
         return true;
     }
 
@@ -694,7 +735,61 @@ internal static class SearchQueryParser
             return false;
         }
 
-        criterion = new SearchCriterion(SearchCriterionKind.Year, [], ranges, negated);
+        criterion = new SearchCriterion(SearchCriterionKind.Year, [], ranges, [], negated);
+        return true;
+    }
+
+    private static bool TryParseRatingCriterion(
+        bool negated,
+        string rawValue,
+        out SearchCriterion criterion,
+        out string trailingTitle)
+    {
+        criterion = null!;
+        trailingTitle = string.Empty;
+
+        var parts = SplitCommaParts(rawValue);
+        if (parts.Count > MaxCriterionValueCount)
+        {
+            return false;
+        }
+
+        var ranges = new List<SearchRatingRange>();
+
+        for (var index = 0; index < parts.Count; index++)
+        {
+            string rawEntry;
+            if (index < parts.Count - 1)
+            {
+                rawEntry = parts[index].Trim();
+            }
+            else
+            {
+                if (string.IsNullOrWhiteSpace(parts[index]))
+                {
+                    continue;
+                }
+
+                if (!TrySplitLastRatingExpression(parts[index], out rawEntry, out trailingTitle))
+                {
+                    return false;
+                }
+            }
+
+            if (!TryParseRatingExpression(rawEntry, out var range))
+            {
+                return false;
+            }
+
+            ranges.Add(range);
+        }
+
+        if (ranges.Count == 0)
+        {
+            return false;
+        }
+
+        criterion = new SearchCriterion(SearchCriterionKind.Rating, [], [], ranges, negated);
         return true;
     }
 
@@ -846,6 +941,144 @@ internal static class SearchQueryParser
         }
 
         return false;
+    }
+
+    private static bool TrySplitLastRatingExpression(
+        string part,
+        out string value,
+        out string trailing)
+    {
+        value = string.Empty;
+        trailing = string.Empty;
+
+        var start = 0;
+        while (start < part.Length && char.IsWhiteSpace(part[start]))
+        {
+            start++;
+        }
+
+        if (start >= part.Length)
+        {
+            return false;
+        }
+
+        if (part[start] == '"')
+        {
+            return TrySplitLastValue(part, out value, out trailing);
+        }
+
+        var trimmed = part[start..].TrimEnd();
+        for (var end = trimmed.Length; end > 0; end--)
+        {
+            if (end < trimmed.Length && !char.IsWhiteSpace(trimmed[end]))
+            {
+                continue;
+            }
+
+            var candidate = trimmed[..end].TrimEnd();
+            if (candidate.Length == 0 || !TryParseRatingExpression(candidate, out _))
+            {
+                continue;
+            }
+
+            value = candidate;
+            trailing = trimmed[end..].Trim();
+            return true;
+        }
+
+        return false;
+    }
+
+    private static bool TryParseRatingExpression(string text, out SearchRatingRange range)
+    {
+        range = new SearchRatingRange(null, false, null, false);
+        var trimmed = text.Trim();
+        if (trimmed.Length == 0)
+        {
+            return false;
+        }
+
+        if (trimmed.StartsWith(">=", StringComparison.Ordinal))
+        {
+            if (!TryParseRatingValue(trimmed[2..], out var value))
+            {
+                return false;
+            }
+
+            range = new SearchRatingRange(value, false, null, false);
+            return true;
+        }
+
+        if (trimmed.StartsWith("<=", StringComparison.Ordinal))
+        {
+            if (!TryParseRatingValue(trimmed[2..], out var value))
+            {
+                return false;
+            }
+
+            range = new SearchRatingRange(null, false, value, false);
+            return true;
+        }
+
+        if (trimmed.StartsWith('>'))
+        {
+            if (!TryParseRatingValue(trimmed[1..], out var value))
+            {
+                return false;
+            }
+
+            range = new SearchRatingRange(value, true, null, false);
+            return true;
+        }
+
+        if (trimmed.StartsWith('<'))
+        {
+            if (!TryParseRatingValue(trimmed[1..], out var value))
+            {
+                return false;
+            }
+
+            range = new SearchRatingRange(null, false, value, true);
+            return true;
+        }
+
+        if (trimmed.Contains('-', StringComparison.Ordinal))
+        {
+            var parts = trimmed.Split('-', StringSplitOptions.TrimEntries);
+            if (parts.Length != 2
+                || !TryParseRatingValue(parts[0], out var min)
+                || !TryParseRatingValue(parts[1], out var max))
+            {
+                return false;
+            }
+
+            if (min > max)
+            {
+                (min, max) = (max, min);
+            }
+
+            range = new SearchRatingRange(min, false, max, false);
+            return true;
+        }
+
+        if (TryParseRatingValue(trimmed, out var exact))
+        {
+            range = new SearchRatingRange(exact, false, exact, false);
+            return true;
+        }
+
+        return false;
+    }
+
+    private static bool TryParseRatingValue(string text, out float value)
+    {
+        return float.TryParse(
+                text.Trim(),
+                NumberStyles.Float,
+                CultureInfo.InvariantCulture,
+                out value)
+            && float.IsFinite(value)
+            && value is >= 0f and <= 10f;
     }
 
     private static bool TryParseYearExpression(string text, out SearchYearRange range)

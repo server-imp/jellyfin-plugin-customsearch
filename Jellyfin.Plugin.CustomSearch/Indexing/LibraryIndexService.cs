@@ -533,7 +533,8 @@ public sealed class LibraryIndexService : IHostedService, IDisposable
             Studios = item.Studios.ToArray(),
             Actors = actors.ToArray(),
             Directors = directors.ToArray(),
-            CommunityRating = item.CommunityRating
+            CommunityRating = item.CommunityRating,
+            CriticRating = item.CriticRating
         };
     }
 

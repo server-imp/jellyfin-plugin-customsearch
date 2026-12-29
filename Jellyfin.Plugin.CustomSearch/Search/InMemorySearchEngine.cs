@@ -151,7 +151,8 @@ public sealed class InMemorySearchEngine : ISearchEngine, IDisposable
         if (!parsedQuery.IsValid
             || (parsedQuery.TitleWords.Count == 0
                 && parsedQuery.Criteria.Count == 0
-                && parsedQuery.ExcludedTitleTerms.Count == 0))
+                && parsedQuery.ExcludedTitleTerms.Count == 0
+                && !parsedQuery.SortRandom))
         {
             return Task.FromResult<IReadOnlyList<SearchHit>>([]);
         }
@@ -184,10 +185,59 @@ public sealed class InMemorySearchEngine : ISearchEngine, IDisposable
         GC.SuppressFinalize(this);
     }
 
+    private static float GetUserRating(SearchIndexItem item)
+    {
+        return TryGetUserRating(item, out var rating) ? rating : 0f;
+    }
+
+    private static bool TryGetUserRating(SearchIndexItem item, out float rating)
+    {
+        if (item.CommunityRating is { } communityRating
+            && float.IsFinite(communityRating)
+            && communityRating > 0f)
+        {
+            rating = Math.Min(communityRating, 10f);
+            return true;
+        }
+
+        if (item.CriticRating is { } criticRating
+            && float.IsFinite(criticRating)
+            && criticRating > 0f)
+        {
+            // Jellyfin stores Rotten Tomatoes critic scores as percentages (0-100),
+            // while community ratings use a 0-10 scale.
+            var normalized = criticRating > 10f
+                ? criticRating / 10f
+                : criticRating;
+            rating = Math.Min(normalized, 10f);
+            return true;
+        }
+
+        rating = 0f;
+        return false;
+    }
+
     private static bool MatchesYearRange(SearchYearRange range, int year)
     {
         return (!range.MinYear.HasValue || year >= range.MinYear.Value)
             && (!range.MaxYear.HasValue || year <= range.MaxYear.Value);
+    }
+
+    private static bool MatchesRatingRange(SearchRatingRange range, float rating)
+    {
+        if (range.MinValue is { } min
+            && (range.MinExclusive ? rating <= min : rating < min))
+        {
+            return false;
+        }
+
+        if (range.MaxValue is { } max
+            && (range.MaxExclusive ? rating >= max : rating > max))
+        {
+            return false;
+        }
+
+        return true;
     }
 
     private static HashSet<int>? ResolveCriterion(IndexData data, SearchCriterion criterion)
@@ -716,6 +766,14 @@ public sealed class InMemorySearchEngine : ISearchEngine, IDisposable
                     }
 
                     break;
+                case SearchCriterionKind.Rating:
+                    if (TryGetUserRating(entry.Item, out var itemRating)
+                        && MatchesAnyRatingRange(criterion.RatingRanges, itemRating))
+                    {
+                        return false;
+                    }
+
+                    break;
             }
         }
 
@@ -745,6 +803,19 @@ public sealed class InMemorySearchEngine : ISearchEngine, IDisposable
         foreach (var range in ranges)
         {
             if (MatchesYearRange(range, year))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static bool MatchesAnyRatingRange(IReadOnlyList<SearchRatingRange> ranges, float rating)
+    {
+        foreach (var range in ranges)
+        {
+            if (MatchesRatingRange(range, rating))
             {
                 return true;
             }
@@ -886,6 +957,14 @@ public sealed class InMemorySearchEngine : ISearchEngine, IDisposable
                     break;
                 case SearchCriterionKind.Tag:
                     if (!MatchesAllPrefixValues(entry.Tags, criterion.Values))
+                    {
+                        return false;
+                    }
+
+                    break;
+                case SearchCriterionKind.Rating:
+                    if (!TryGetUserRating(entry.Item, out var itemRating)
+                        || !MatchesAnyRatingRange(criterion.RatingRanges, itemRating))
                     {
                         return false;
                     }
@@ -1055,6 +1134,12 @@ public sealed class InMemorySearchEngine : ISearchEngine, IDisposable
                 continue;
             }
 
+            if (criterion.Kind == SearchCriterionKind.Rating)
+            {
+                positiveCriteria.Add(criterion);
+                continue;
+            }
+
             var posting = ResolveCriterion(_data, criterion);
             if (posting is null || posting.Count == 0)
             {
@@ -1079,7 +1164,13 @@ public sealed class InMemorySearchEngine : ISearchEngine, IDisposable
         }
 
         var normalizedQuery = string.Join(' ', parsedQuery.TitleWords);
-        var candidates = new PriorityQueue<RankedHit, RankedHit>(WorstFirstComparer.Instance);
+        var candidates = parsedQuery.SortRandom
+            ? null
+            : new PriorityQueue<RankedHit, RankedHit>(WorstFirstComparer.Instance);
+        var randomCandidates = parsedQuery.SortRandom
+            ? new List<RankedHit>(Math.Min(limit, _data.ItemsById.Count))
+            : null;
+        var randomMatchCount = 0;
         IEnumerable<int> candidateIds = hasConstraints
             ? constraints[smallestIndex]
             : _data.ItemsById.Keys;
@@ -1120,11 +1211,30 @@ public sealed class InMemorySearchEngine : ISearchEngine, IDisposable
             }
 
             var score = parsedQuery.TitleWords.Count == 0
-                ? entry.Item.CommunityRating ?? 0f
+                ? GetUserRating(entry.Item)
                 : Score(entry, normalizedQuery, parsedQuery.TitleWords);
             var hit = new RankedHit(entry.Item.ItemId, score, entry.NormalizedTitle);
 
-            if (candidates.Count < limit)
+            if (randomCandidates is not null)
+            {
+                if (randomCandidates.Count < limit)
+                {
+                    randomCandidates.Add(hit);
+                }
+                else
+                {
+                    var replacementIndex = Random.Shared.Next(randomMatchCount + 1);
+                    if (replacementIndex < limit)
+                    {
+                        randomCandidates[replacementIndex] = hit;
+                    }
+                }
+
+                randomMatchCount++;
+                continue;
+            }
+
+            if (candidates!.Count < limit)
             {
                 candidates.Enqueue(hit, hit);
             }
@@ -1135,10 +1245,26 @@ public sealed class InMemorySearchEngine : ISearchEngine, IDisposable
             }
         }
 
-        var top = new List<RankedHit>(candidates.Count);
-        while (candidates.TryDequeue(out var hit, out _))
+        if (randomCandidates is not null)
         {
-            top.Add(hit);
+            Shuffle(randomCandidates);
+            var randomResults = new SearchHit[randomCandidates.Count];
+            for (var index = 0; index < randomCandidates.Count; index++)
+            {
+                // Unique descending scores keep the shuffled order on clients that
+                // re-sort search results by provider score.
+                randomResults[index] = new SearchHit(
+                    randomCandidates[index].ItemId,
+                    randomCandidates.Count - index);
+            }
+
+            return randomResults;
+        }
+
+        var top = new List<RankedHit>(candidates!.Count);
+        while (candidates.TryDequeue(out var topHit, out _))
+        {
+            top.Add(topHit);
         }
 
         top.Sort(DesirabilityComparer.Instance);
@@ -1149,6 +1275,15 @@ public sealed class InMemorySearchEngine : ISearchEngine, IDisposable
         }
 
         return results;
+    }
+
+    private static void Shuffle<T>(List<T> items)
+    {
+        for (var index = items.Count - 1; index > 0; index--)
+        {
+            var swapIndex = Random.Shared.Next(index + 1);
+            (items[index], items[swapIndex]) = (items[swapIndex], items[index]);
+        }
     }
 
     private readonly record struct RankedHit(Guid ItemId, float Score, string NormalizedTitle);

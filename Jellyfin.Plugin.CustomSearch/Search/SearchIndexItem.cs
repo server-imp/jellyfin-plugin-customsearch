@@ -78,4 +78,9 @@ public sealed class SearchIndexItem
     /// Gets the item's community rating, if known.
     /// </summary>
     public float? CommunityRating { get; init; }
+
+    /// <summary>
+    /// Gets the item's critic rating, if known.
+    /// </summary>
+    public float? CriticRating { get; init; }
 }

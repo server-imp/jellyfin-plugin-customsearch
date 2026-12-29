@@ -26,6 +26,11 @@ internal enum SearchCriterionKind
     Type,
 
     /// <summary>
+    /// Matches items whose user rating is within the requested ranges.
+    /// </summary>
+    Rating,
+
+    /// <summary>
     /// Matches one of the listed actor names.
     /// </summary>
     Actor,

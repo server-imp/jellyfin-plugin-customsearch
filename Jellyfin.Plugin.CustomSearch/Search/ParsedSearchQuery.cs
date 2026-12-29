@@ -23,6 +23,11 @@ internal sealed class ParsedSearchQuery
     public IReadOnlyList<string> ExcludedTitleTerms { get; init; } = [];
 
     /// <summary>
+    /// Gets a value indicating whether results should be returned in random order.
+    /// </summary>
+    public bool SortRandom { get; init; }
+
+    /// <summary>
     /// Gets a value indicating whether all criteria were parsed successfully.
     /// </summary>
     public bool IsValid { get; init; } = true;

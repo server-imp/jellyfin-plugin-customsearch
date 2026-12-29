@@ -29,8 +29,16 @@ use an external search service.
     (`90s` for 1990-1999, or `1990s`), comparisons (`year:>=2000`, `year:<1970`,
     `year:>2000`, `year:<=1999`), and comma-separated alternatives
     (`year:1999,2005`).
+  - `rating:` filters by external user rating, using the same community rating
+    (IMDb/TMDB) with Rotten Tomatoes critic-rating fallback used for ranking. It
+    supports exact values (`rating:5`), inclusive ranges (`rating:7-9`),
+    comparisons (`rating:>=5`, `rating:>5`, `rating:<=8`, `rating:<5`), and
+    comma-separated alternatives (`rating:>=9,<5`). Unrated items do not match
+    positive rating criteria.
+  - `sort:random` (or `sort:random` alongside title words and criteria) returns
+    matching results in random order, including when a result limit is applied.
   - Prefix criteria with `-` to exclude matches: `-genre:horror`, `-tag:christmas`,
-    `-year:90s`, `-type:series`, `-actor:nolan`.
+    `-year:90s`, `-type:series`, `-actor:nolan`, `-rating:<5`.
   - Exclude free-text matches with `-word` or `-"word phrase"`, for example
     `dark -rises` or `-“dark knight”` (using straight quotes: `-"dark knight"`).
   - Different criteria are combined with AND, and comma-separated values in a
@@ -44,7 +52,9 @@ use an external search service.
   - Genre, tag, year, actor, director, and studio criteria are case- and
     accent-insensitive. Invalid criteria return no results.
 - Exact title matches rank above title-prefix matches, which rank above other
-  word-prefix matches. Criteria-only searches rank by community rating, with
+  word-prefix matches. Criteria-only searches rank by external user ratings
+  (community ratings from metadata providers such as IMDb/TMDB, falling back to
+  Rotten Tomatoes critic ratings when no community rating is available), with
   unrated items after rated items.
 - Episodes are skipped during indexing and never returned in search results.
 - The provider honours item type include/exclude filters, media type filters,
@@ -91,8 +101,8 @@ dotnet test -c Release
 ```
 
 The xUnit test project covers matching, ranking, type/media/parent filters,
-structured criteria, negation, quoted values, metadata criteria, rating-based
-ranking, index statistics, updates/removals/snapshots, a 10,000-item
+structured criteria, negation, quoted values, metadata criteria, rating
+filtering and ranking, random sorting, index statistics, updates/removals/snapshots, a 10,000-item
 candidate-intersection test, cancellation, and the not-ready case.
 
 ## Publish
