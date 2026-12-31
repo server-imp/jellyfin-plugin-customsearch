@@ -31,7 +31,7 @@ public sealed class InMemorySearchEngine : ISearchEngine, IDisposable
     private const float SortNameWordBonus = 10f;
     private const float MetadataWordBonus = 5f;
     private const float SimilarGenreWeight = 4f;
-    private const float SimilarTagWeight = 2f;
+    private const float SimilarTagWeight = 4f;
     private const float SimilarStudioWeight = 2f;
     private const float SimilarDirectorWeight = 5f;
     private const float SimilarActorWeight = 2f;

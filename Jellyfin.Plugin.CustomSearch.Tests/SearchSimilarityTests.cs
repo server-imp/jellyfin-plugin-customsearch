@@ -75,6 +75,28 @@ public class SearchSimilarityTests
     }
 
     [Fact]
+    public async Task FindSimilar_WeightsTagsEqualToGenres()
+    {
+        var sourceId = Id("weight-source");
+        var tagOnlyId = Id("weight-tag");
+        var genreOnlyId = Id("weight-genre");
+        var engine = ReadyEngine();
+        engine.Index(CreateItem(sourceId, "Source", genres: ["Action"], tags: ["heist"]));
+        engine.Index(CreateItem(tagOnlyId, "Tag Match", genres: ["Comedy"], tags: ["heist"]));
+        engine.Index(CreateItem(genreOnlyId, "Genre Match", genres: ["Action"]));
+
+        var results = await engine.FindSimilarAsync(
+            sourceId,
+            limit: 10,
+            excludedItemIds: null,
+            CancellationToken.None);
+
+        Assert.Equal(2, results.Count);
+        Assert.Equal(4f, results[0].Score);
+        Assert.Equal(results[0].Score, results[1].Score);
+    }
+
+    [Fact]
     public async Task FindSimilar_ExcludesSourceAndSupportsMusicMetadata()
     {
         var artistId = Id("artist");
