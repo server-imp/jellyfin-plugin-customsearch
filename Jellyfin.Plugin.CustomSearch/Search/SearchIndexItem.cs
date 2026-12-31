@@ -70,9 +70,54 @@ public sealed class SearchIndexItem
     public IReadOnlyList<string> Actors { get; init; } = [];
 
     /// <summary>
+    /// Gets the item's guest stars.
+    /// </summary>
+    public IReadOnlyList<string> GuestStars { get; init; } = [];
+
+    /// <summary>
     /// Gets the item's directors.
     /// </summary>
     public IReadOnlyList<string> Directors { get; init; } = [];
+
+    /// <summary>
+    /// Gets the item's writers.
+    /// </summary>
+    public IReadOnlyList<string> Writers { get; init; } = [];
+
+    /// <summary>
+    /// Gets the item's producers.
+    /// </summary>
+    public IReadOnlyList<string> Producers { get; init; } = [];
+
+    /// <summary>
+    /// Gets the item's composers.
+    /// </summary>
+    public IReadOnlyList<string> Composers { get; init; } = [];
+
+    /// <summary>
+    /// Gets the item's official or parental rating, if known.
+    /// </summary>
+    public string? OfficialRating { get; init; }
+
+    /// <summary>
+    /// Gets the item's runtime in minutes, if known.
+    /// </summary>
+    public int? RuntimeMinutes { get; init; }
+
+    /// <summary>
+    /// Gets the item's album names.
+    /// </summary>
+    public IReadOnlyList<string> Albums { get; init; } = [];
+
+    /// <summary>
+    /// Gets the item's artists.
+    /// </summary>
+    public IReadOnlyList<string> Artists { get; init; } = [];
+
+    /// <summary>
+    /// Gets the item's track names.
+    /// </summary>
+    public IReadOnlyList<string> Tracks { get; init; } = [];
 
     /// <summary>
     /// Gets the item's community rating, if known.
@@ -83,4 +128,34 @@ public sealed class SearchIndexItem
     /// Gets the item's critic rating, if known.
     /// </summary>
     public float? CriticRating { get; init; }
+
+    /// <summary>
+    /// Gets the item's production countries or locations.
+    /// </summary>
+    public IReadOnlyList<string> ProductionLocations { get; init; } = [];
+
+    /// <summary>
+    /// Gets the item's original language, if known.
+    /// </summary>
+    public string? OriginalLanguage { get; init; }
+
+    /// <summary>
+    /// Gets the languages of the item's audio streams.
+    /// </summary>
+    public IReadOnlyList<string> AudioLanguages { get; init; } = [];
+
+    /// <summary>
+    /// Gets the languages of the item's subtitle streams.
+    /// </summary>
+    public IReadOnlyList<string> SubtitleLanguages { get; init; } = [];
+
+    /// <summary>
+    /// Gets the names of the collections or box sets containing the item.
+    /// </summary>
+    public IReadOnlyList<string> Collections { get; init; } = [];
+
+    /// <summary>
+    /// Gets the item's external provider identifiers keyed by provider name.
+    /// </summary>
+    public IReadOnlyDictionary<string, string> ProviderIds { get; init; } = new Dictionary<string, string>();
 }

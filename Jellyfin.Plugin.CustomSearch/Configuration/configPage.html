@@ -5,11 +5,41 @@
     <title>CustomSearch</title>
 </head>
 <body>
-    <div id="CustomSearchConfigPage" data-role="page" class="page type-interior pluginConfigurationPage">
+    <div id="CustomSearchConfigPage" data-role="page" class="page type-interior pluginConfigurationPage" data-require="emby-input,emby-button,emby-checkbox">
         <div data-role="content">
             <div class="content-primary">
                 <h1>CustomSearch</h1>
                 <p>CustomSearch replaces Jellyfin search with an in-memory index. You can combine normal title words with structured criteria.</p>
+
+                <form id="CustomSearchConfigForm">
+                    <div class="checkboxContainer checkboxContainer-withDescription">
+                        <label class="emby-checkbox-label">
+                            <input id="CustomSearchEnableProvider" type="checkbox" is="emby-checkbox" />
+                            <span>Enable CustomSearch provider</span>
+                        </label>
+                        <div class="fieldDescription">When disabled, Jellyfin's built-in search is used instead.</div>
+                    </div>
+                    <div class="checkboxContainer checkboxContainer-withDescription">
+                        <label class="emby-checkbox-label">
+                            <input id="CustomSearchIncludeEpisodes" type="checkbox" is="emby-checkbox" />
+                            <span>Include episodes in the index</span>
+                        </label>
+                        <div class="fieldDescription">Episodes are excluded by default. The index rebuilds automatically when this setting changes.</div>
+                    </div>
+                    <div>
+                        <button is="emby-button" type="submit" class="raised button-submit emby-button">
+                            <span>Save</span>
+                        </button>
+                    </div>
+                </form>
+
+                <h2>Index status</h2>
+                <div id="CustomSearchStatus">Loading…</div>
+                <div>
+                    <button id="CustomSearchRebuildButton" is="emby-button" type="button" class="raised emby-button">
+                        <span>Rebuild index now</span>
+                    </button>
+                </div>
 
                 <h2>Structured criteria</h2>
                 <ul>
@@ -22,8 +52,20 @@
                     <li><code>year:&gt;=2000</code>, <code>year:&lt;1970</code>, <code>year:&gt;2000</code>, <code>year:&lt;=1999</code> — comparisons</li>
                     <li><code>year:1999,2005</code> — either year</li>
                     <li><code>rating:8</code>, <code>rating:&gt;=7</code>, <code>rating:&gt;7</code>, <code>rating:&lt;=8</code>, <code>rating:&lt;5</code>, <code>rating:7-9</code> — external user rating filters</li>
+                    <li><code>runtime:90</code>, <code>runtime:90-120</code>, <code>runtime:&gt;=180</code> — runtime in minutes</li>
+                    <li><code>officialrating:pg-13</code> / <code>mpaa:r</code> / <code>parentalrating:tv-14</code> — official ratings</li>
                     <li><code>actor:"tom hanks"</code> / <code>actor:hanks</code> / <code>director:nolan</code> / <code>studio:a24</code> — people and studios</li>
+                    <li><code>writer:</code>, <code>producer:</code>, <code>composer:</code> — additional people roles</li>
+                    <li><code>album:</code>, <code>artist:</code>, <code>track:</code> — music metadata</li>
+                    <li><code>country:</code> / <code>countries:</code> — production countries or locations (<code>us</code> → United States)</li>
+                    <li><code>language:</code>, <code>audiolanguage:</code>, <code>sublanguage:</code> / <code>subtitlelanguage:</code> — original, audio, and subtitle languages</li>
+                    <li><code>person:</code> / <code>people:</code> — people in any indexed role; <code>gueststar:</code> — guest stars</li>
+                    <li><code>collection:</code> / <code>boxset:</code> — collection or box set membership and names</li>
+                    <li><code>imdb:</code>, <code>tmdb:</code>, <code>tvdb:</code>, <code>anidb:</code>, <code>providerid:</code> — external provider IDs; raw <code>tt0133093</code> is detected as an IMDb ID</li>
+                    <li><code>title:"dark knight"</code> — restrict words to the display title; positive quoted phrases must be adjacent</li>
+                    <li><code>sort:year</code>, <code>sort:rating</code>, <code>sort:title</code>, <code>sort:runtime</code> — with optional <code>-asc</code>/<code>-desc</code></li>
                     <li><code>sort:random</code> — return results in random order</li>
+                    <li><code>any:(genre:horror genre:thriller)</code> — explicit OR group</li>
                     <li><code>-genre:horror</code>, <code>-tag:christmas</code>, <code>-year:90s</code>, <code>-rating:&lt;5</code> — exclude matches</li>
                     <li><code>-knight</code>, <code>-"dark knight"</code> — exclude free-text matches</li>
                 </ul>
@@ -33,8 +75,9 @@
                     <li>Different criteria are combined with AND.</li>
                     <li>Comma-separated values in a positive criterion are also combined with AND: <code>genre:action,comedy</code> requires both genres.</li>
                     <li>Negated criteria exclude items matching any listed value: <code>-genre:horror,thriller</code> excludes both horror and thriller.</li>
-                    <li>Multiple values in <code>year:</code> are alternatives: <code>year:1999,2005</code> matches either year.</li>
-                    <li>Multiple values in <code>type:</code> are alternatives: <code>type:movie,series</code>.</li>
+                    <li>Multiple values in <code>year:</code>, <code>type:</code>, <code>rating:</code>, <code>runtime:</code>, <code>officialrating:</code>, <code>country:</code>, language criteria, and provider ID criteria are alternatives.</li>
+                    <li>Common language names/codes are normalized (for example <code>english</code>, <code>eng</code>, and <code>en</code> match the same language).</li>
+                    <li>Use <code>any:(...)</code> to require any one of several criteria; groups cannot be nested.</li>
                     <li>Genre and tag criteria match normalized word prefixes, so <code>tag:agent</code> matches <code>Secret Agent</code> and <code>genre:sci</code> matches <code>Science Fiction</code>.</li>
                     <li>Common aliases such as <code>sci-fi</code>/<code>scifi</code> → <code>science fiction</code> and <code>rom-com</code>/<code>romcom</code> → <code>romantic comedy</code> are applied automatically to genre and tag criteria.</li>
                     <li>Use quotes for values containing spaces: <code>tag:"secret agent"</code>, <code>genre:"science fiction"</code>.</li>
@@ -43,22 +86,148 @@
 
                 <h2>Examples</h2>
                 <pre><code>genre:action,comedy year:90s
-tag:mission,secret agent,paris year:1965-1969
+any:(genre:horror genre:thriller) year:&gt;=2000
 actor:"tom hanks" -genre:horror
-type:movie genre:action,comedy year:90s
-studio:a24 year:&gt;=2010
+type:movie runtime:&lt;120 officialrating:pg-13
+type:movie genre:action,comedy year:90s sort:rating
+studio:a24 year:&gt;=2010 sort:year-desc
 rating:&gt;=7 genre:action sort:random
 dark knight year:90s -tag:christmas
-dark knight -rises
-tag:agent -genre:sci</code></pre>
+title:"dark knight" -rises
+imdb:tt0133093
+tt0133093
+country:us language:english
+person:"lana wachowski" -gueststar:cameo
+collection:"dark knight" type:movie</code></pre>
 
                 <h2>Searchable metadata</h2>
-                <p>Plain text search matches item names, original titles, sort titles, studios, actors, and directors. Episodes are excluded from indexing and search results.</p>
+                <p>Plain text search matches item names, original titles, sort titles, studios, actors, guest stars, and directors. Episodes are excluded by default. Countries, languages, collections, and provider IDs are searchable through criteria; raw IMDb IDs such as <code>tt0133093</code> are detected automatically. Invalid or over-complex queries produce no provider results, which lets Jellyfin fall back to its built-in database search.</p>
 
                 <h2>Index maintenance</h2>
-                <p>The index is built automatically in the background and updated from library events. You can also run <strong>Rebuild CustomSearch index</strong> from Jellyfin's Scheduled Tasks page; it rebuilds atomically without taking search offline and runs weekly by default.</p>
+                <p>The index is built automatically in the background and updated from library events, including collection membership changes. Changing the episode setting triggers an automatic rebuild. You can also run <strong>Rebuild CustomSearch index</strong> from Jellyfin's Scheduled Tasks page; it rebuilds atomically without taking search offline and runs weekly by default.</p>
             </div>
         </div>
+        <script type="text/javascript">
+            (function () {
+                var pluginId = '991fb59e-b1e1-4d42-b338-f972e9d51085';
+                var page = document.querySelector('#CustomSearchConfigPage');
+                var form = document.querySelector('#CustomSearchConfigForm');
+                var providerCheckbox = document.querySelector('#CustomSearchEnableProvider');
+                var episodesCheckbox = document.querySelector('#CustomSearchIncludeEpisodes');
+                var statusElement = document.querySelector('#CustomSearchStatus');
+                var rebuildButton = document.querySelector('#CustomSearchRebuildButton');
+
+                function formatNumber(value) {
+                    return typeof value === 'number' ? value.toLocaleString() : value;
+                }
+
+                function loadStatus() {
+                    if (!statusElement) {
+                        return;
+                    }
+
+                    statusElement.textContent = 'Loading…';
+                    ApiClient.getJSON(ApiClient.getUrl('CustomSearch/Status')).then(function (status) {
+                        var lines = [
+                            'Ready: ' + (status.IsReady ? 'yes' : 'no'),
+                            'Provider enabled: ' + (status.ProviderEnabled ? 'yes' : 'no'),
+                            'Change worker running: ' + (status.ChangeWorkerRunning ? 'yes' : 'no'),
+                            'Building: ' + (status.IsBuilding ? 'yes' : 'no'),
+                            'Episodes indexed: ' + (status.IncludeEpisodes ? 'yes' : 'no'),
+                            'Items: ' + formatNumber(status.ItemCount),
+                            'Word prefixes: ' + formatNumber(status.WordPrefixCount),
+                            'Genres: ' + formatNumber(status.GenreCount),
+                            'Tags: ' + formatNumber(status.TagCount),
+                            'Actors: ' + formatNumber(status.ActorCount),
+                            'Guest stars: ' + formatNumber(status.GuestStarCount),
+                            'Directors: ' + formatNumber(status.DirectorCount),
+                            'Writers: ' + formatNumber(status.WriterCount),
+                            'Producers: ' + formatNumber(status.ProducerCount),
+                            'Composers: ' + formatNumber(status.ComposerCount),
+                            'Studios: ' + formatNumber(status.StudioCount),
+                            'People: ' + formatNumber(status.PersonCount),
+                            'Item types: ' + formatNumber(status.TypeCount),
+                            'Years: ' + formatNumber(status.YearCount),
+                            'Runtimes: ' + formatNumber(status.RuntimeCount),
+                            'Official ratings: ' + formatNumber(status.OfficialRatingCount),
+                            'Countries: ' + formatNumber(status.CountryCount),
+                            'Languages: ' + formatNumber(status.LanguageCount),
+                            'Albums: ' + formatNumber(status.AlbumCount),
+                            'Artists: ' + formatNumber(status.ArtistCount),
+                            'Tracks: ' + formatNumber(status.TrackCount),
+                            'Collections: ' + formatNumber(status.CollectionCount),
+                            'Provider IDs: ' + formatNumber(status.ProviderIdCount),
+                            'Posting entries: ' + formatNumber(status.PostingEntryCount)
+                        ];
+                        if (status.LastBuildError) {
+                            lines.push('Last build error: ' + status.LastBuildError);
+                        }
+                        if (status.LastBuildTime) {
+                            lines.push('Last build: ' + new Date(status.LastBuildTime).toLocaleString()
+                                + (status.LastBuildDurationMs !== null && status.LastBuildDurationMs !== undefined
+                                    ? ' (' + Math.round(status.LastBuildDurationMs) + ' ms)'
+                                    : ''));
+                        }
+
+                        statusElement.innerHTML = '';
+                        var list = document.createElement('ul');
+                        lines.forEach(function (line) {
+                            var item = document.createElement('li');
+                            item.textContent = line;
+                            list.appendChild(item);
+                        });
+                        statusElement.appendChild(list);
+                    }).catch(function () {
+                        statusElement.textContent = 'Unable to load index status.';
+                    });
+                }
+
+                page.addEventListener('pageshow', function () {
+                    Dashboard.showLoadingMsg();
+                    ApiClient.getPluginConfiguration(pluginId).then(function (config) {
+                        providerCheckbox.checked = config.EnableSearchProvider !== false;
+                        episodesCheckbox.checked = config.IncludeEpisodes === true;
+                        Dashboard.hideLoadingMsg();
+                    }).catch(function () {
+                        Dashboard.hideLoadingMsg();
+                    });
+                    loadStatus();
+                });
+
+                form.addEventListener('submit', function (event) {
+                    event.preventDefault();
+                    Dashboard.showLoadingMsg();
+                    ApiClient.getPluginConfiguration(pluginId).then(function (config) {
+                        config.EnableSearchProvider = providerCheckbox.checked;
+                        config.IncludeEpisodes = episodesCheckbox.checked;
+                        return ApiClient.updatePluginConfiguration(pluginId, config);
+                    }).then(function (result) {
+                        Dashboard.processPluginConfigurationUpdateResult(result);
+                        loadStatus();
+                    }).catch(function () {
+                        Dashboard.hideLoadingMsg();
+                    });
+                    return false;
+                });
+
+                rebuildButton.addEventListener('click', function () {
+                    rebuildButton.disabled = true;
+                    Dashboard.showLoadingMsg();
+                    ApiClient.ajax({
+                        type: 'POST',
+                        url: ApiClient.getUrl('CustomSearch/Rebuild')
+                    }).then(function () {
+                        Dashboard.hideLoadingMsg();
+                        rebuildButton.disabled = false;
+                        loadStatus();
+                    }).catch(function () {
+                        Dashboard.hideLoadingMsg();
+                        rebuildButton.disabled = false;
+                        loadStatus();
+                    });
+                });
+            })();
+        </script>
     </div>
 </body>
 </html>

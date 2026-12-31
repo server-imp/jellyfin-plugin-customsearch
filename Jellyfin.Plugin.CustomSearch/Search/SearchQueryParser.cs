@@ -33,6 +33,61 @@ internal static class SearchQueryParser
         "directors",
         "studio",
         "studios",
+        "writer",
+        "writers",
+        "producer",
+        "producers",
+        "composer",
+        "composers",
+        "officialrating",
+        "officialratings",
+        "parentalrating",
+        "parentalratings",
+        "mpaa",
+        "runtime",
+        "runtimes",
+        "album",
+        "albums",
+        "artist",
+        "artists",
+        "track",
+        "tracks",
+        "title",
+        "titles",
+        "country",
+        "countries",
+        "productionlocation",
+        "productionlocations",
+        "language",
+        "languages",
+        "audiolanguage",
+        "audiolanguages",
+        "sublanguage",
+        "sublanguages",
+        "subtitlelanguage",
+        "subtitlelanguages",
+        "person",
+        "people",
+        "gueststar",
+        "gueststars",
+        "collection",
+        "collections",
+        "boxset",
+        "boxsets",
+        "imdb",
+        "imdbid",
+        "imdbids",
+        "tmdb",
+        "tmdbid",
+        "tmdbids",
+        "tvdb",
+        "tvdbid",
+        "tvdbids",
+        "anidb",
+        "anidbid",
+        "anidbids",
+        "providerid",
+        "providerids",
         "sort"
     ];
 
@@ -54,9 +109,12 @@ internal static class SearchQueryParser
         }
 
         var criteria = new List<SearchCriterion>();
+        var anyGroups = new List<SearchCriterionGroup>();
         var excludedTitleTerms = new List<string>();
         var excludedWordCount = 0;
-        var sortRandom = false;
+        var criteriaCount = 0;
+        var sortField = SearchSortField.Relevance;
+        var sortDescending = false;
         var titleBuilder = new StringBuilder();
         var segmentStart = 0;
         var index = 0;
@@ -79,6 +137,41 @@ internal static class SearchQueryParser
             }
 
             if (!inQuotes
+                && TryReadAnyGroup(
+                    searchTerm,
+                    index,
+                    out var groupContent,
+                    out var groupEnd,
+                    out var groupMalformed))
+            {
+                if (groupMalformed)
+                {
+                    return new ParsedSearchQuery { IsValid = false };
+                }
+
+                AppendSegment(titleBuilder, searchTerm, segmentStart, index);
+                var groupQuery = Parse(groupContent);
+                if (!groupQuery.IsValid
+                    || groupQuery.Criteria.Count == 0
+                    || groupQuery.TitleWords.Count > 0
+                    || groupQuery.TitlePhrases.Count > 0
+                    || groupQuery.AnyGroups.Count > 0
+                    || groupQuery.ExcludedTitleTerms.Count > 0
+                    || groupQuery.SortField != SearchSortField.Relevance
+                    || criteriaCount + groupQuery.Criteria.Count > MaxCriteriaCount)
+                {
+                    return new ParsedSearchQuery { IsValid = false };
+                }
+
+                criteriaCount += groupQuery.Criteria.Count;
+                anyGroups.Add(new SearchCriterionGroup(groupQuery.Criteria));
+                segmentStart = groupEnd;
+                index = groupEnd;
+                inQuotes = false;
+                continue;
+            }
+
+            if (!inQuotes
                 && TryReadField(searchTerm, index, out var field, out var colonIndex, out var negated))
             {
                 AppendSegment(titleBuilder, searchTerm, segmentStart, index);
@@ -91,12 +184,15 @@ internal static class SearchQueryParser
                 if (field.Equals("sort", StringComparison.OrdinalIgnoreCase))
                 {
                     if (negated
-                        || !TryParseSortField(rawValue, out var trailingTitle))
+                        || !TryParseSortField(
+                            rawValue,
+                            out sortField,
+                            out sortDescending,
+                            out var trailingTitle))
                     {
                         return new ParsedSearchQuery { IsValid = false };
                     }
 
-                    sortRandom = true;
                     if (!ProcessTitleSegment(
                             trailingTitle,
                             titleBuilder,
@@ -108,7 +204,7 @@ internal static class SearchQueryParser
                 }
                 else
                 {
-                    if (criteria.Count >= MaxCriteriaCount
+                    if (criteriaCount >= MaxCriteriaCount
                         || !TryParseCriterion(
                             field,
                             negated,
@@ -119,6 +215,7 @@ internal static class SearchQueryParser
                         return new ParsedSearchQuery { IsValid = false };
                     }
 
+                    criteriaCount++;
                     criteria.Add(criterion);
                     if (!ProcessTitleSegment(
                             trailingTitle,
@@ -168,7 +265,47 @@ internal static class SearchQueryParser
 
         AppendSegment(titleBuilder, searchTerm, segmentStart, searchTerm.Length);
 
-        var rawTitleWords = SearchTextNormalizer.SplitWords(titleBuilder.ToString());
+        if (!TryExtractTitlePhrases(
+                titleBuilder.ToString(),
+                out var unquotedTitle,
+                out var titlePhrases))
+        {
+            return new ParsedSearchQuery { IsValid = false };
+        }
+
+        var rawTitleWords = new List<string>();
+        foreach (var word in SearchTextNormalizer.SplitWords(unquotedTitle))
+        {
+            if (IsImdbId(word))
+            {
+                if (criteriaCount >= MaxCriteriaCount)
+                {
+                    return new ParsedSearchQuery { IsValid = false };
+                }
+
+                criteriaCount++;
+                criteria.Add(new SearchCriterion(
+                    SearchCriterionKind.ProviderId,
+                    ["imdb:" + word],
+                    [],
+                    [],
+                    [],
+                    IsNegated: false));
+            }
+            else
+            {
+                rawTitleWords.Add(word);
+            }
+        }
+
+        foreach (var phrase in titlePhrases)
+        {
+            for (var phraseIndex = 0; phraseIndex < phrase.Count; phraseIndex++)
+            {
+                rawTitleWords.Add(phrase[phraseIndex]);
+            }
+        }
+
         if (rawTitleWords.Count + excludedWordCount > MaxTitleWordCount)
         {
             return new ParsedSearchQuery { IsValid = false };
@@ -177,18 +314,30 @@ internal static class SearchQueryParser
         var titleWords = rawTitleWords
             .Distinct(StringComparer.Ordinal)
             .ToArray();
+        var normalizedPhrases = titlePhrases
+            .Select(phrase => (IReadOnlyList<string>)phrase)
+            .ToArray();
 
         return new ParsedSearchQuery
         {
             TitleWords = titleWords,
+            TitlePhrases = normalizedPhrases,
             Criteria = criteria,
+            AnyGroups = anyGroups,
             ExcludedTitleTerms = excludedTitleTerms,
-            SortRandom = sortRandom
+            SortField = sortField,
+            SortDescending = sortDescending
         };
     }
 
-    private static bool TryParseSortField(string rawValue, out string trailingTitle)
+    private static bool TryParseSortField(
+        string rawValue,
+        out SearchSortField sortField,
+        out bool sortDescending,
+        out string trailingTitle)
     {
+        sortField = SearchSortField.Relevance;
+        sortDescending = false;
         trailingTitle = string.Empty;
         if (string.IsNullOrWhiteSpace(rawValue)
             || !TrySplitLastValue(rawValue.Trim(), out var value, out trailingTitle))
@@ -196,7 +345,184 @@ internal static class SearchQueryParser
             return false;
         }
 
-        return string.Equals(value.Trim(), "random", StringComparison.OrdinalIgnoreCase);
+        switch (value.Trim().ToLowerInvariant())
+        {
+            case "random":
+                sortField = SearchSortField.Random;
+                return true;
+            case "year":
+            case "year-desc":
+                sortField = SearchSortField.Year;
+                sortDescending = true;
+                return true;
+            case "year-asc":
+                sortField = SearchSortField.Year;
+                return true;
+            case "rating":
+            case "rating-desc":
+                sortField = SearchSortField.Rating;
+                sortDescending = true;
+                return true;
+            case "rating-asc":
+                sortField = SearchSortField.Rating;
+                return true;
+            case "title":
+            case "title-asc":
+            case "name":
+            case "name-asc":
+                sortField = SearchSortField.Title;
+                return true;
+            case "title-desc":
+            case "name-desc":
+                sortField = SearchSortField.Title;
+                sortDescending = true;
+                return true;
+            case "runtime":
+            case "runtime-asc":
+                sortField = SearchSortField.Runtime;
+                return true;
+            case "runtime-desc":
+                sortField = SearchSortField.Runtime;
+                sortDescending = true;
+                return true;
+            default:
+                return false;
+        }
+    }
+
+    private static bool TryExtractTitlePhrases(
+        string rawTitle,
+        out string unquotedTitle,
+        out List<IReadOnlyList<string>> phrases)
+    {
+        var textBuilder = new StringBuilder(rawTitle.Length);
+        var phraseBuilder = new StringBuilder();
+        phrases = [];
+        var inQuotes = false;
+
+        for (var index = 0; index < rawTitle.Length; index++)
+        {
+            var character = rawTitle[index];
+            if (character == '\\' && index + 1 < rawTitle.Length)
+            {
+                if (inQuotes)
+                {
+                    phraseBuilder.Append(rawTitle[index + 1]);
+                }
+                else
+                {
+                    textBuilder.Append(rawTitle[index + 1]);
+                }
+
+                index++;
+                continue;
+            }
+
+            if (character == '"')
+            {
+                if (inQuotes)
+                {
+                    var words = SearchTextNormalizer.SplitWords(phraseBuilder.ToString());
+                    if (words.Count > 0)
+                    {
+                        phrases.Add(words);
+                    }
+
+                    phraseBuilder.Clear();
+                    textBuilder.Append(' ');
+                }
+                else
+                {
+                    textBuilder.Append(' ');
+                }
+
+                inQuotes = !inQuotes;
+                continue;
+            }
+
+            if (inQuotes)
+            {
+                phraseBuilder.Append(character);
+            }
+            else
+            {
+                textBuilder.Append(character);
+            }
+        }
+
+        if (inQuotes)
+        {
+            unquotedTitle = string.Empty;
+            return false;
+        }
+
+        unquotedTitle = textBuilder.ToString();
+        return true;
+    }
+
+    private static bool TryReadAnyGroup(
+        string input,
+        int index,
+        out string content,
+        out int nextIndex,
+        out bool malformed)
+    {
+        const string Prefix = "any:(";
+        content = string.Empty;
+        nextIndex = index;
+        malformed = false;
+
+        if (index > 0 && !char.IsWhiteSpace(input[index - 1]))
+        {
+            return false;
+        }
+
+        if (index + Prefix.Length > input.Length
+            || string.Compare(input, index, Prefix, 0, Prefix.Length, StringComparison.OrdinalIgnoreCase) != 0)
+        {
+            return false;
+        }
+
+        var start = index + Prefix.Length;
+        var inQuotes = false;
+        for (var cursor = start; cursor < input.Length; cursor++)
+        {
+            var character = input[cursor];
+            if (character == '\\' && cursor + 1 < input.Length)
+            {
+                cursor++;
+                continue;
+            }
+
+            if (character == '"')
+            {
+                inQuotes = !inQuotes;
+                continue;
+            }
+
+            if (inQuotes)
+            {
+                continue;
+            }
+
+            if (character == '(')
+            {
+                malformed = true;
+                nextIndex = input.Length;
+                return true;
+            }
+
+            if (character == ')')
+            {
+                content = input[start..cursor];
+                nextIndex = cursor + 1;
+                return true;
+            }
+        }
+
+        malformed = true;
+        nextIndex = input.Length;
+        return true;
     }
 
     private static void AppendSegment(
@@ -517,6 +843,73 @@ internal static class SearchQueryParser
                     rawValue,
                     out criterion,
                     out trailingTitle);
+            case "writer":
+            case "writers":
+                return TryParseTextCriterion(
+                    SearchCriterionKind.Writer,
+                    negated,
+                    rawValue,
+                    out criterion,
+                    out trailingTitle);
+            case "producer":
+            case "producers":
+                return TryParseTextCriterion(
+                    SearchCriterionKind.Producer,
+                    negated,
+                    rawValue,
+                    out criterion,
+                    out trailingTitle);
+            case "composer":
+            case "composers":
+                return TryParseTextCriterion(
+                    SearchCriterionKind.Composer,
+                    negated,
+                    rawValue,
+                    out criterion,
+                    out trailingTitle);
+            case "officialrating":
+            case "officialratings":
+            case "parentalrating":
+            case "parentalratings":
+            case "mpaa":
+                return TryParseTextCriterion(
+                    SearchCriterionKind.OfficialRating,
+                    negated,
+                    rawValue,
+                    out criterion,
+                    out trailingTitle);
+            case "album":
+            case "albums":
+                return TryParseTextCriterion(
+                    SearchCriterionKind.Album,
+                    negated,
+                    rawValue,
+                    out criterion,
+                    out trailingTitle);
+            case "artist":
+            case "artists":
+                return TryParseTextCriterion(
+                    SearchCriterionKind.Artist,
+                    negated,
+                    rawValue,
+                    out criterion,
+                    out trailingTitle);
+            case "track":
+            case "tracks":
+                return TryParseTextCriterion(
+                    SearchCriterionKind.Track,
+                    negated,
+                    rawValue,
+                    out criterion,
+                    out trailingTitle);
+            case "title":
+            case "titles":
+                return TryParseTextCriterion(
+                    SearchCriterionKind.Title,
+                    negated,
+                    rawValue,
+                    out criterion,
+                    out trailingTitle);
             case "type":
             case "types":
                 return TryParseTypeCriterion(negated, rawValue, out criterion, out trailingTitle);
@@ -525,9 +918,215 @@ internal static class SearchQueryParser
             case "rating":
             case "ratings":
                 return TryParseRatingCriterion(negated, rawValue, out criterion, out trailingTitle);
+            case "runtime":
+            case "runtimes":
+                return TryParseRuntimeCriterion(negated, rawValue, out criterion, out trailingTitle);
+            case "country":
+            case "countries":
+            case "productionlocation":
+            case "productionlocations":
+                return TryParseTextCriterion(
+                    SearchCriterionKind.Country,
+                    negated,
+                    rawValue,
+                    out criterion,
+                    out trailingTitle);
+            case "language":
+            case "languages":
+                return TryParseTextCriterion(
+                    SearchCriterionKind.Language,
+                    negated,
+                    rawValue,
+                    out criterion,
+                    out trailingTitle);
+            case "audiolanguage":
+            case "audiolanguages":
+                return TryParseTextCriterion(
+                    SearchCriterionKind.AudioLanguage,
+                    negated,
+                    rawValue,
+                    out criterion,
+                    out trailingTitle);
+            case "sublanguage":
+            case "sublanguages":
+            case "subtitlelanguage":
+            case "subtitlelanguages":
+                return TryParseTextCriterion(
+                    SearchCriterionKind.SubtitleLanguage,
+                    negated,
+                    rawValue,
+                    out criterion,
+                    out trailingTitle);
+            case "person":
+            case "people":
+                return TryParseTextCriterion(
+                    SearchCriterionKind.Person,
+                    negated,
+                    rawValue,
+                    out criterion,
+                    out trailingTitle);
+            case "gueststar":
+            case "gueststars":
+                return TryParseTextCriterion(
+                    SearchCriterionKind.GuestStar,
+                    negated,
+                    rawValue,
+                    out criterion,
+                    out trailingTitle);
+            case "collection":
+            case "collections":
+            case "boxset":
+            case "boxsets":
+                return TryParseTextCriterion(
+                    SearchCriterionKind.Collection,
+                    negated,
+                    rawValue,
+                    out criterion,
+                    out trailingTitle);
+            case "imdb":
+            case "imdbid":
+            case "imdbids":
+                return TryParseProviderIdCriterion("imdb", negated, rawValue, out criterion, out trailingTitle);
+            case "tmdb":
+            case "tmdbid":
+            case "tmdbids":
+                return TryParseProviderIdCriterion("tmdb", negated, rawValue, out criterion, out trailingTitle);
+            case "tvdb":
+            case "tvdbid":
+            case "tvdbids":
+                return TryParseProviderIdCriterion("tvdb", negated, rawValue, out criterion, out trailingTitle);
+            case "anidb":
+            case "anidbid":
+            case "anidbids":
+                return TryParseProviderIdCriterion("anidb", negated, rawValue, out criterion, out trailingTitle);
+            case "providerid":
+            case "providerids":
+                return TryParseProviderIdCriterion(null, negated, rawValue, out criterion, out trailingTitle);
             default:
                 return false;
         }
+    }
+
+    private static bool TryParseProviderIdCriterion(
+        string? provider,
+        bool negated,
+        string rawValue,
+        out SearchCriterion criterion,
+        out string trailingTitle)
+    {
+        criterion = null!;
+        trailingTitle = string.Empty;
+
+        var parts = SplitCommaParts(rawValue);
+        if (parts.Count > MaxCriterionValueCount)
+        {
+            return false;
+        }
+
+        var values = new List<string>();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+
+        for (var index = 0; index < parts.Count; index++)
+        {
+            string rawEntry;
+            if (index < parts.Count - 1)
+            {
+                rawEntry = parts[index];
+            }
+            else
+            {
+                if (string.IsNullOrWhiteSpace(parts[index]))
+                {
+                    continue;
+                }
+
+                if (!TrySplitLastValue(parts[index], out rawEntry, out trailingTitle))
+                {
+                    return false;
+                }
+            }
+
+            if (!TryNormalizeProviderId(provider, rawEntry, out var normalized))
+            {
+                return false;
+            }
+
+            if (seen.Add(normalized))
+            {
+                values.Add(normalized);
+            }
+        }
+
+        if (values.Count == 0)
+        {
+            return false;
+        }
+
+        criterion = new SearchCriterion(SearchCriterionKind.ProviderId, values, [], [], [], negated);
+        return true;
+    }
+
+    private static bool TryNormalizeProviderId(
+        string? fieldProvider,
+        string rawEntry,
+        out string normalized)
+    {
+        normalized = string.Empty;
+        var provider = fieldProvider;
+        var valueText = rawEntry.Trim();
+        if (valueText.Length == 0)
+        {
+            return false;
+        }
+
+        if (provider is null)
+        {
+            var separator = valueText.IndexOfAny(['=', ':']);
+            if (separator <= 0 || separator >= valueText.Length - 1)
+            {
+                return false;
+            }
+
+            provider = valueText[..separator];
+            valueText = valueText[(separator + 1)..];
+        }
+
+        var normalizedProvider = new StringBuilder(provider.Length);
+        foreach (var character in provider.Trim())
+        {
+            if (char.IsLetterOrDigit(character))
+            {
+                normalizedProvider.Append(char.ToLowerInvariant(character));
+            }
+        }
+
+        var valueWords = SearchTextNormalizer.SplitWords(valueText);
+        if (normalizedProvider.Length == 0 || valueWords.Count != 1)
+        {
+            return false;
+        }
+
+        normalized = normalizedProvider + ":" + valueWords[0];
+        return true;
+    }
+
+    private static bool IsImdbId(string word)
+    {
+        if (word.Length is < 9 or > 12
+            || !word.StartsWith("tt", StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        for (var index = 2; index < word.Length; index++)
+        {
+            if (!char.IsAsciiDigit(word[index]))
+            {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     private static bool TryParseTextCriterion(
@@ -589,7 +1188,7 @@ internal static class SearchQueryParser
             return false;
         }
 
-        criterion = new SearchCriterion(kind, values, [], [], negated);
+        criterion = new SearchCriterion(kind, values, [], [], [], negated);
         return true;
     }
 
@@ -647,7 +1246,7 @@ internal static class SearchQueryParser
             return false;
         }
 
-        criterion = new SearchCriterion(SearchCriterionKind.Type, values, [], [], negated);
+        criterion = new SearchCriterion(SearchCriterionKind.Type, values, [], [], [], negated);
         return true;
     }
 
@@ -735,7 +1334,7 @@ internal static class SearchQueryParser
             return false;
         }
 
-        criterion = new SearchCriterion(SearchCriterionKind.Year, [], ranges, [], negated);
+        criterion = new SearchCriterion(SearchCriterionKind.Year, [], ranges, [], [], negated);
         return true;
     }
 
@@ -789,7 +1388,61 @@ internal static class SearchQueryParser
             return false;
         }
 
-        criterion = new SearchCriterion(SearchCriterionKind.Rating, [], [], ranges, negated);
+        criterion = new SearchCriterion(SearchCriterionKind.Rating, [], [], ranges, [], negated);
+        return true;
+    }
+
+    private static bool TryParseRuntimeCriterion(
+        bool negated,
+        string rawValue,
+        out SearchCriterion criterion,
+        out string trailingTitle)
+    {
+        criterion = null!;
+        trailingTitle = string.Empty;
+
+        var parts = SplitCommaParts(rawValue);
+        if (parts.Count > MaxCriterionValueCount)
+        {
+            return false;
+        }
+
+        var ranges = new List<SearchRuntimeRange>();
+
+        for (var index = 0; index < parts.Count; index++)
+        {
+            string rawEntry;
+            if (index < parts.Count - 1)
+            {
+                rawEntry = parts[index].Trim();
+            }
+            else
+            {
+                if (string.IsNullOrWhiteSpace(parts[index]))
+                {
+                    continue;
+                }
+
+                if (!TrySplitLastRuntimeExpression(parts[index], out rawEntry, out trailingTitle))
+                {
+                    return false;
+                }
+            }
+
+            if (!TryParseRuntimeExpression(rawEntry, out var range))
+            {
+                return false;
+            }
+
+            ranges.Add(range);
+        }
+
+        if (ranges.Count == 0)
+        {
+            return false;
+        }
+
+        criterion = new SearchCriterion(SearchCriterionKind.Runtime, [], [], [], ranges, negated);
         return true;
     }
 
@@ -987,6 +1640,144 @@ internal static class SearchQueryParser
         }
 
         return false;
+    }
+
+    private static bool TrySplitLastRuntimeExpression(
+        string part,
+        out string value,
+        out string trailing)
+    {
+        value = string.Empty;
+        trailing = string.Empty;
+
+        var start = 0;
+        while (start < part.Length && char.IsWhiteSpace(part[start]))
+        {
+            start++;
+        }
+
+        if (start >= part.Length)
+        {
+            return false;
+        }
+
+        if (part[start] == '"')
+        {
+            return TrySplitLastValue(part, out value, out trailing);
+        }
+
+        var trimmed = part[start..].TrimEnd();
+        for (var end = trimmed.Length; end > 0; end--)
+        {
+            if (end < trimmed.Length && !char.IsWhiteSpace(trimmed[end]))
+            {
+                continue;
+            }
+
+            var candidate = trimmed[..end].TrimEnd();
+            if (candidate.Length == 0 || !TryParseRuntimeExpression(candidate, out _))
+            {
+                continue;
+            }
+
+            value = candidate;
+            trailing = trimmed[end..].Trim();
+            return true;
+        }
+
+        return false;
+    }
+
+    private static bool TryParseRuntimeExpression(string text, out SearchRuntimeRange range)
+    {
+        range = new SearchRuntimeRange(null, null);
+        var trimmed = text.Trim();
+        if (trimmed.Length == 0)
+        {
+            return false;
+        }
+
+        if (trimmed.StartsWith(">=", StringComparison.Ordinal))
+        {
+            if (!TryParseRuntimeValue(trimmed[2..], out var value))
+            {
+                return false;
+            }
+
+            range = new SearchRuntimeRange(value, null);
+            return true;
+        }
+
+        if (trimmed.StartsWith("<=", StringComparison.Ordinal))
+        {
+            if (!TryParseRuntimeValue(trimmed[2..], out var value))
+            {
+                return false;
+            }
+
+            range = new SearchRuntimeRange(null, value);
+            return true;
+        }
+
+        if (trimmed.StartsWith('>'))
+        {
+            if (!TryParseRuntimeValue(trimmed[1..], out var value))
+            {
+                return false;
+            }
+
+            range = new SearchRuntimeRange(value + 1, null);
+            return true;
+        }
+
+        if (trimmed.StartsWith('<'))
+        {
+            if (!TryParseRuntimeValue(trimmed[1..], out var value) || value == 0)
+            {
+                return false;
+            }
+
+            range = new SearchRuntimeRange(null, value - 1);
+            return true;
+        }
+
+        if (trimmed.Contains('-', StringComparison.Ordinal))
+        {
+            var parts = trimmed.Split('-', StringSplitOptions.TrimEntries);
+            if (parts.Length != 2
+                || !TryParseRuntimeValue(parts[0], out var min)
+                || !TryParseRuntimeValue(parts[1], out var max))
+            {
+                return false;
+            }
+
+            if (min > max)
+            {
+                (min, max) = (max, min);
+            }
+
+            range = new SearchRuntimeRange(min, max);
+            return true;
+        }
+
+        if (TryParseRuntimeValue(trimmed, out var exact))
+        {
+            range = new SearchRuntimeRange(exact, exact);
+            return true;
+        }
+
+        return false;
+    }
+
+    private static bool TryParseRuntimeValue(string text, out int value)
+    {
+        value = 0;
+        return int.TryParse(
+                text.Trim(),
+                NumberStyles.None,
+                CultureInfo.InvariantCulture,
+                out value)
+            && value is >= 0 and <= 100000;
     }
 
     private static bool TryParseRatingExpression(string text, out SearchRatingRange range)

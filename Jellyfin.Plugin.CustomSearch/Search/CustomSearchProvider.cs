@@ -37,7 +37,8 @@ public sealed class CustomSearchProvider : IExternalSearchProvider
     public bool CanSearch(SearchProviderQuery query)
     {
         ArgumentNullException.ThrowIfNull(query);
-        return _engine.IsReady && !string.IsNullOrWhiteSpace(query.SearchTerm);
+        var enabled = Plugin.Instance?.Configuration?.EnableSearchProvider ?? true;
+        return enabled && _engine.IsReady && !string.IsNullOrWhiteSpace(query.SearchTerm);
     }
 
     /// <inheritdoc />

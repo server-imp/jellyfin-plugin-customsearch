@@ -1,8 +1,10 @@
 # Query examples
 
 Copy-paste examples for Jellyfin search. Plain words match word prefixes in
-item name, original title, sort title, actors, directors, and studios. Clauses
-combine with AND. Episodes are never returned.
+item name, original title, sort title, actors, guest stars, directors, and
+studios. Clauses combine with AND. Episodes are excluded by default (enable them
+in the plugin settings to include episodes; the index rebuilds automatically).
+A raw IMDb ID such as `tt0133093` is automatically treated as `imdb:tt0133093`.
 
 ## Plain text
 
@@ -14,6 +16,7 @@ combine with AND. Episodes are never returned.
 | `nolan` | Actors, directors, and studios are searchable as plain text |
 | `the matrix` | Original and sort titles are searchable |
 | `the dark knight` | Exact title ranks above title-prefix and other matches |
+| `"dark knight"` | Quoted phrase must appear consecutively in a title field |
 
 ## Criteria
 
@@ -30,6 +33,28 @@ combine with AND. Episodes are never returned.
 | `actor:hanks` | Single actor name word |
 | `director:nolan` | Director name |
 | `studio:"warner bros"` | Studio name with spaces (`studio:a24` works too) |
+| `writer:"jane doe"` | Writer name (`writer:jane` also works) |
+| `producer:smith` | Producer name (`producers:` also works) |
+| `composer:zimmer` | Composer name (`composers:` also works) |
+| `album:"dark side"` | Album name (word-prefix match) |
+| `artist:floyd` | Artist name (word-prefix match) |
+| `track:money` | Audio track name (word-prefix match) |
+| `country:us` | Production country (`countries:`, `productionlocation:`; aliases like `us`→United States) |
+| `country:"united states"` | Normalized production country name |
+| `language:english` | Original, audio, or subtitle language (`eng`/`en` also work) |
+| `language:eng,fre` | Either language |
+| `audiolanguage:eng` | Audio stream language |
+| `sublanguage:fre` | Subtitle stream language (`subtitlelanguage:` also works) |
+| `person:reeves` | Person in any role: actor, director, writer, producer, composer, or guest star |
+| `person:"lana wachowski"` | Full person name across any role (`people:` also works) |
+| `gueststar:cameo` | Guest star name |
+| `collection:"dark knight"` | Collection/box set membership or name (`boxset:` also works) |
+| `imdb:tt0133093` | IMDb provider ID (`imdbid:` also works) |
+| `tmdb:603` | TMDb provider ID (`tmdbid:` also works) |
+| `tvdb:12345` | TheTVDB provider ID (`tvdbid:` also works) |
+| `providerid:imdb=tt0133093` | Generic provider ID criterion (`providerids:` also works) |
+| `tt0133093` | IMDb ID detected automatically without `imdb:` |
+| `title:"dark knight"` | Require words in the display title only |
 | `type:movie` | Item type (`show` also matches series) |
 | `type:movie,series` | Either type |
 | `year:1999` | Exact year |
@@ -41,7 +66,16 @@ combine with AND. Episodes are never returned.
 | `rating:>=7` | Minimum rating (`>`, `<=`, `<` also work) |
 | `rating:7-9` | Inclusive rating range |
 | `rating:>=9,<5` | Either rating expression |
+| `runtime:90` | Exact runtime in minutes |
+| `runtime:90-120` | Inclusive runtime range |
+| `runtime:>=180` | Minimum runtime (`>`, `<=`, `<` also work) |
+| `officialrating:pg-13` | Official rating (`parentalrating:`, `mpaa:`, `officialrating:pg13` also work) |
+| `sort:year` | Newest first (`sort:year-asc` reverses) |
+| `sort:rating` | Highest rated first (`sort:rating-asc` reverses) |
+| `sort:title` | Title ascending (`sort:title-desc` / `sort:name` also work) |
+| `sort:runtime` | Shortest first (`sort:runtime-desc` reverses) |
 | `sort:random` | Randomize result order |
+| `any:(genre:horror genre:thriller)` | Match either criterion in an OR group |
 
 ## Exclusions
 
@@ -52,7 +86,18 @@ combine with AND. Episodes are never returned.
 | `-year:90s` | Exclude a decade |
 | `-type:series` | Exclude an item type |
 | `-actor:nolan` | Exclude a person or studio (`director:`, `studio:` too) |
+| `-writer:doe` | Exclude a writer (`producer:`, `composer:` too) |
 | `-rating:<5` | Exclude items matching a rating expression |
+| `-runtime:<90` | Exclude items matching a runtime expression |
+| `-officialrating:r` | Exclude an official rating |
+| `-album:"dark side"` | Exclude an album (`artist:`, `track:` too) |
+| `-country:us` | Exclude a production country |
+| `-language:eng` | Exclude a language (audio, subtitle, or original) |
+| `-person:nolan` | Exclude a person in any role |
+| `-gueststar:cameo` | Exclude a guest star |
+| `-collection:matrix` | Exclude collection/box set membership |
+| `-imdb:tt0133093` | Exclude a provider ID (`tmdb:`, `tvdb:`, `providerid:` too) |
+| `-title:trailer` | Exclude title words |
 | `-genre:horror,thriller` | Exclude either listed value |
 | `dark -rises` | Exclude a free-text word or prefix |
 | `-"dark knight"` | Exclude a free-text phrase |
@@ -66,21 +111,48 @@ combine with AND. Episodes are never returned.
 | `genre:action,comedy year:90s -tag:christmas` | Criteria, alternatives, and exclusion |
 | `tag:"secret agent" actor:reeves genre:action -year:2020s` | Mixed metadata criteria |
 | `type:movie genre:action,comedy year:90s` | Criteria-only filters |
+| `type:movie runtime:<120 officialrating:pg-13` | Runtime and official rating filters |
+| `any:(genre:horror genre:thriller) year:>=2000` | OR group combined with AND |
+| `title:"dark knight" -rises` | Positive phrase with exclusion |
 | `rating:>=7 genre:action sort:random` | Rating filter with random result order |
+| `studio:a24 year:>=2010 sort:year-desc` | Criteria with explicit sorting |
+| `genre:action sort:rating` | Criteria-only ranking by rating |
+| `imdb:tt0133093` | Exact lookup by IMDb ID |
+| `tt0133093` | Exact lookup by raw IMDb ID |
+| `country:us language:english person:reeves` | Combined country, language, and person criteria |
+| `collection:"dark knight" type:movie -gueststar:cameo` | Collection membership with type and exclusion |
 
 ## Notes
 
 - Title words can appear before or after criteria; criteria can be used alone.
-- Positive `genre:` and `tag:` values require every comma-separated value;
-  `type:`, `year:`, and `rating:` values are alternatives. Negated values
-  exclude any match. Unrated items do not match positive `rating:` criteria.
+- Positive `genre:`, `tag:`, `person:`, `gueststar:`, and `collection:` values
+  require every comma-separated value; `type:`, `year:`, `rating:`, `runtime:`,
+  `officialrating:`, `country:`, language criteria, and provider ID criteria
+  values are alternatives. Negated values exclude any match. Unrated items do
+  not match positive `rating:` criteria.
+- Language names and common codes are normalized (`english`, `eng`, and `en` are
+  equivalent); country aliases such as `us`→United States and `uk`→United
+  Kingdom are normalized as well.
+- A plain unquoted token of `tt` followed by 7–10 digits is detected as an IMDb
+  provider ID, so `tt0133093` works without `imdb:`.
+- `any:(...)` combines its criteria with OR. Groups contain criteria only,
+  cannot be nested, and still combine with other criteria using AND.
 - Field names accept plurals: `genres:`, `tags:`, `types:`, `actors:`,
-  `directors:`, `studios:`.
+  `directors:`, `studios:`, `writers:`, `producers:`, `composers:`,
+  `officialratings:`, `runtimes:`, `albums:`, `artists:`, `tracks:`, `titles:`,
+  `countries:`, `productionlocations:`, `languages:`, `audiolanguages:`,
+  `sublanguages:`, `subtitlelanguages:`, `people:`, `gueststars:`,
+  `collections:`, `boxsets:`, `imdbids:`, `tmdbids:`, `tvdbids:`, `anidbids:`,
+  `providerids:`.
 - Common aliases: `sci-fi`/`scifi` → `Science Fiction`,
   `rom-com`/`romcom` → `Romantic Comedy`, `kid`/`kids` → `Family`,
   `cartoon`/`cartoons` → `Animation`. Type aliases include `show`/`tv show` →
   series, `box set` → boxset, plus Jellyfin item type names.
-- Plain words do not search genres or tags; use `genre:` or `tag:`.
-- Invalid criteria return no results, and episodes are excluded even with
-  `type:episode`.
-- Limits: 16 title words, 16 criteria, 32 values per criterion, 1024 characters.
+- Plain words do not search genres, tags, people roles, music metadata, runtime,
+  official ratings, countries, languages, collections, or provider IDs; use the
+  corresponding criteria. (Guest star names remain searchable as plain words.)
+- Invalid or over-complex queries produce no provider results, so Jellyfin falls
+  back to its built-in database search. Episodes are excluded even with
+  `type:episode` unless episode indexing is enabled.
+- Limits: 16 title words, 16 criteria (including criteria inside `any:` groups),
+  32 values per criterion, 1024 characters.

@@ -12,7 +12,10 @@ Source: `Emby.Server.Implementations/Library/Search/SearchManager.cs` and `Jelly
 - Provider classes in plugin assemblies are discovered and constructed automatically. Do not register the provider yourself.
 - Constructor dependencies of your own (engine, index) must be registered as singletons in an `IPluginServiceRegistrator`.
 - External and built-in SQL providers run in parallel. Non-empty external results win.
-- SQL results are used if you return nothing, throw, or `CanSearch` is false, or if access filtering removes all your hits. You cannot force "no results".
+- SQL results are used if you return nothing, throw, or `CanSearch` is false, or if
+  access filtering removes all your hits. You cannot force "no results". This
+  also means invalid queries, over-complex queries, or valid queries with no
+  matches fall back to Jellyfin's built-in search results.
 - A slow provider delays every search. The server adds no timeout.
 - Both `/Items?searchTerm=` and `/Search/Hints` use providers.
 - `/Items` asks for 3x the page size and pages afterwards. A null limit is capped at 100.
@@ -73,3 +76,8 @@ public sealed class CustomSearchProvider : IExternalSearchProvider
 
 ## Install on a test server
 Copy the plugin DLL (plus any third-party DLLs it needs, never Jellyfin's) into `<config>/plugins/CustomSearch/` and restart.
+
+## Plugin maintenance endpoints
+`GET /CustomSearch/Status` and `POST /CustomSearch/Rebuild` require an elevated
+Jellyfin account (`Policies.RequiresElevation`), so regular users cannot trigger
+index rebuilds.

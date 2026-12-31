@@ -6,12 +6,12 @@ namespace Jellyfin.Plugin.CustomSearch.Search;
 internal enum SearchCriterionKind
 {
     /// <summary>
-    /// Matches one of the listed genres.
+    /// Matches genres.
     /// </summary>
     Genre,
 
     /// <summary>
-    /// Matches one of the listed tags.
+    /// Matches tags.
     /// </summary>
     Tag,
 
@@ -21,7 +21,7 @@ internal enum SearchCriterionKind
     Year,
 
     /// <summary>
-    /// Matches one of the listed Jellyfin item types.
+    /// Matches Jellyfin item types.
     /// </summary>
     Type,
 
@@ -31,17 +31,102 @@ internal enum SearchCriterionKind
     Rating,
 
     /// <summary>
-    /// Matches one of the listed actor names.
+    /// Matches actor names.
     /// </summary>
     Actor,
 
     /// <summary>
-    /// Matches one of the listed director names.
+    /// Matches director names.
     /// </summary>
     Director,
 
     /// <summary>
-    /// Matches one of the listed studio names.
+    /// Matches studio names.
     /// </summary>
-    Studio
+    Studio,
+
+    /// <summary>
+    /// Matches writer names.
+    /// </summary>
+    Writer,
+
+    /// <summary>
+    /// Matches producer names.
+    /// </summary>
+    Producer,
+
+    /// <summary>
+    /// Matches composer names.
+    /// </summary>
+    Composer,
+
+    /// <summary>
+    /// Matches official or parental ratings.
+    /// </summary>
+    OfficialRating,
+
+    /// <summary>
+    /// Matches items whose runtime is within the requested ranges.
+    /// </summary>
+    Runtime,
+
+    /// <summary>
+    /// Matches album names.
+    /// </summary>
+    Album,
+
+    /// <summary>
+    /// Matches artist names.
+    /// </summary>
+    Artist,
+
+    /// <summary>
+    /// Matches track names.
+    /// </summary>
+    Track,
+
+    /// <summary>
+    /// Matches words in the display title only.
+    /// </summary>
+    Title,
+
+    /// <summary>
+    /// Matches production country or location names.
+    /// </summary>
+    Country,
+
+    /// <summary>
+    /// Matches audio, subtitle, or original languages.
+    /// </summary>
+    Language,
+
+    /// <summary>
+    /// Matches audio languages.
+    /// </summary>
+    AudioLanguage,
+
+    /// <summary>
+    /// Matches subtitle languages.
+    /// </summary>
+    SubtitleLanguage,
+
+    /// <summary>
+    /// Matches people in any indexed role.
+    /// </summary>
+    Person,
+
+    /// <summary>
+    /// Matches guest stars.
+    /// </summary>
+    GuestStar,
+
+    /// <summary>
+    /// Matches collection or box set names.
+    /// </summary>
+    Collection,
+
+    /// <summary>
+    /// Matches external provider identifiers such as IMDb and TMDb IDs.
+    /// </summary>
+    ProviderId
 }

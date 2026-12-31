@@ -399,7 +399,7 @@ public class SearchMetadataAndSyntaxTests
         Assert.Equal(3, limited.Distinct().Count());
         Assert.All(limited, itemId => Assert.Contains(itemId, expected));
 
-        Assert.Empty(await FindIdsAsync(engine, "genre:action sort:name"));
+        Assert.Empty(await FindIdsAsync(engine, "genre:action sort:bogus"));
         AssertSameIds(
             baseline,
             await FindIdsAsync(engine, "random movie sort:random"));
