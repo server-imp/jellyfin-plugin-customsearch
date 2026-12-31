@@ -38,6 +38,12 @@ use an external search service.
     comparisons (`rating:>=5`, `rating:>5`, `rating:<=8`, `rating:<5`), and
     comma-separated alternatives (`rating:>=9,<5`). Unrated items do not match
     positive rating criteria.
+  - `seen:` filters by the requesting user's played state. `seen:true` matches
+    watched items and `seen:false` matches unwatched items (`yes`/`no`,
+    `watched`/`unseen`, and the field aliases `watched:`, `played:`,
+    `unseen:`, `unwatched:`, and `unplayed:` also work). Comma-separated values
+    are alternatives, and `-seen:true` excludes watched items. Played state is
+    read from Jellyfin user data at search time, not stored in the index.
   - `runtime:` filters by runtime in minutes (`runtime:90`, `runtime:90-120`,
     `runtime:>=180`, `runtime:<90`, comma-separated alternatives).
   - `officialrating:` (aliases: `parentalrating:`, `mpaa:`) filters by official
@@ -71,15 +77,15 @@ use an external search service.
   - Name words, genres, tags, runtime, official rating, people roles, music
     metadata, and title-only words are searchable as criteria.
   - Prefix criteria with `-` to exclude matches: `-genre:horror`, `-tag:christmas`,
-    `-year:90s`, `-type:series`, `-actor:nolan`, `-rating:<5`, `-runtime:<90`,
-    `-officialrating:r`, `-title:trailer`, `-country:us`, `-language:eng`,
+    `-year:90s`, `-type:series`, `-actor:nolan`, `-rating:<5`, `-seen:true`,
+    `-runtime:<90`, `-officialrating:r`, `-title:trailer`, `-country:us`, `-language:eng`,
     `-person:nolan`, `-gueststar:cameo`, `-collection:matrix`, `-imdb:tt0133093`.
   - Exclude free-text matches with `-word` or `-"word phrase"`, for example
     `dark -rises` or `-“dark knight”` (using straight quotes: `-"dark knight"`).
   - Different criteria are combined with AND, and comma-separated values in a
     positive criterion are also combined with AND (except `type:`, `year:`,
-    `rating:`, `runtime:`, `officialrating:`, `country:`, language criteria, and
-    provider ID criteria, whose values are alternatives). Negated
+    `rating:`, `seen:`, `runtime:`, `officialrating:`, `country:`, language
+    criteria, and provider ID criteria, whose values are alternatives). Negated
     comma-separated values exclude items matching any listed value.
   - Use double quotes (or backslash-escape spaces) for values containing spaces:
     `tag:"secret agent"`, `genre:"science fiction"`, `tag:secret\ agent`.

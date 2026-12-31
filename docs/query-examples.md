@@ -66,6 +66,10 @@ A raw IMDb ID such as `tt0133093` is automatically treated as `imdb:tt0133093`.
 | `rating:>=7` | Minimum rating (`>`, `<=`, `<` also work) |
 | `rating:7-9` | Inclusive rating range |
 | `rating:>=9,<5` | Either rating expression |
+| `seen:true` | Items the current user has watched |
+| `seen:false` | Items the current user has not watched |
+| `unseen:true` | Alias for `seen:false` (`watched:`, `played:`, `unwatched:`, `unplayed:` also work) |
+| `seen:true,false` | Either played state |
 | `runtime:90` | Exact runtime in minutes |
 | `runtime:90-120` | Inclusive runtime range |
 | `runtime:>=180` | Minimum runtime (`>`, `<=`, `<` also work) |
@@ -88,6 +92,7 @@ A raw IMDb ID such as `tt0133093` is automatically treated as `imdb:tt0133093`.
 | `-actor:nolan` | Exclude a person or studio (`director:`, `studio:` too) |
 | `-writer:doe` | Exclude a writer (`producer:`, `composer:` too) |
 | `-rating:<5` | Exclude items matching a rating expression |
+| `-seen:true` | Exclude watched items (`-unseen:true` excludes unwatched items) |
 | `-runtime:<90` | Exclude items matching a runtime expression |
 | `-officialrating:r` | Exclude an official rating |
 | `-album:"dark side"` | Exclude an album (`artist:`, `track:` too) |
@@ -115,6 +120,7 @@ A raw IMDb ID such as `tt0133093` is automatically treated as `imdb:tt0133093`.
 | `any:(genre:horror genre:thriller) year:>=2000` | OR group combined with AND |
 | `title:"dark knight" -rises` | Positive phrase with exclusion |
 | `rating:>=7 genre:action sort:random` | Rating filter with random result order |
+| `genre:action seen:false` | Unwatched action items for the current user |
 | `studio:a24 year:>=2010 sort:year-desc` | Criteria with explicit sorting |
 | `genre:action sort:rating` | Criteria-only ranking by rating |
 | `imdb:tt0133093` | Exact lookup by IMDb ID |
@@ -126,10 +132,16 @@ A raw IMDb ID such as `tt0133093` is automatically treated as `imdb:tt0133093`.
 
 - Title words can appear before or after criteria; criteria can be used alone.
 - Positive `genre:`, `tag:`, `person:`, `gueststar:`, and `collection:` values
-  require every comma-separated value; `type:`, `year:`, `rating:`, `runtime:`,
-  `officialrating:`, `country:`, language criteria, and provider ID criteria
-  values are alternatives. Negated values exclude any match. Unrated items do
-  not match positive `rating:` criteria.
+  require every comma-separated value; `type:`, `year:`, `rating:`, `seen:`,
+  `runtime:`, `officialrating:`, `country:`, language criteria, and provider ID
+  criteria values are alternatives. Negated values exclude any match. Unrated
+  items do not match positive `rating:` criteria.
+- `seen:` uses the requesting user's played state from Jellyfin user data.
+  Seen criteria require a resolvable user context; otherwise the query produces
+  no provider results. `seen:true`, `seen:yes`, `seen:watched`, and `seen:1` mean
+  played; `seen:false`, `seen:no`, `seen:unseen`, and `seen:0` mean unplayed.
+  The fields `watched:`/`played:` are aliases for `seen:`, and
+  `unseen:`/`unwatched:`/`unplayed:` invert the value.
 - Language names and common codes are normalized (`english`, `eng`, and `en` are
   equivalent); country aliases such as `us`→United States and `uk`→United
   Kingdom are normalized as well.
@@ -143,7 +155,7 @@ A raw IMDb ID such as `tt0133093` is automatically treated as `imdb:tt0133093`.
   `countries:`, `productionlocations:`, `languages:`, `audiolanguages:`,
   `sublanguages:`, `subtitlelanguages:`, `people:`, `gueststars:`,
   `collections:`, `boxsets:`, `imdbids:`, `tmdbids:`, `tvdbids:`, `anidbids:`,
-  `providerids:`.
+  `providerids:`, `watched:`, `played:`, `unseen:`, `unwatched:`, `unplayed:`.
 - Common aliases: `sci-fi`/`scifi` → `Science Fiction`,
   `rom-com`/`romcom` → `Romantic Comedy`, `kid`/`kids` → `Family`,
   `cartoon`/`cartoons` → `Animation`. Type aliases include `show`/`tv show` →

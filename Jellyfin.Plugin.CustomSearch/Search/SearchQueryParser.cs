@@ -88,6 +88,12 @@ internal static class SearchQueryParser
         "anidbids",
         "providerid",
         "providerids",
+        "seen",
+        "unseen",
+        "watched",
+        "unwatched",
+        "played",
+        "unplayed",
         "sort"
     ];
 
@@ -1002,6 +1008,14 @@ internal static class SearchQueryParser
             case "providerid":
             case "providerids":
                 return TryParseProviderIdCriterion(null, negated, rawValue, out criterion, out trailingTitle);
+            case "seen":
+            case "watched":
+            case "played":
+                return TryParseSeenCriterion(negated, rawValue, invert: false, out criterion, out trailingTitle);
+            case "unseen":
+            case "unwatched":
+            case "unplayed":
+                return TryParseSeenCriterion(negated, rawValue, invert: true, out criterion, out trailingTitle);
             default:
                 return false;
         }
@@ -1190,6 +1204,104 @@ internal static class SearchQueryParser
 
         criterion = new SearchCriterion(kind, values, [], [], [], negated);
         return true;
+    }
+
+    private static bool TryParseSeenCriterion(
+        bool negated,
+        string rawValue,
+        bool invert,
+        out SearchCriterion criterion,
+        out string trailingTitle)
+    {
+        criterion = null!;
+        trailingTitle = string.Empty;
+
+        var parts = SplitCommaParts(rawValue);
+        if (parts.Count > MaxCriterionValueCount)
+        {
+            return false;
+        }
+
+        var values = new List<string>();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+
+        for (var index = 0; index < parts.Count; index++)
+        {
+            string rawEntry;
+            if (index < parts.Count - 1)
+            {
+                rawEntry = parts[index];
+            }
+            else
+            {
+                if (string.IsNullOrWhiteSpace(parts[index]))
+                {
+                    continue;
+                }
+
+                if (!TrySplitLastValue(parts[index], out rawEntry, out trailingTitle))
+                {
+                    return false;
+                }
+            }
+
+            if (!TryNormalizeSeenValue(rawEntry, out var value))
+            {
+                return false;
+            }
+
+            if (invert)
+            {
+                value = value == "true" ? "false" : "true";
+            }
+
+            if (seen.Add(value))
+            {
+                values.Add(value);
+            }
+        }
+
+        if (values.Count == 0)
+        {
+            return false;
+        }
+
+        criterion = new SearchCriterion(SearchCriterionKind.Seen, values, [], [], [], negated);
+        return true;
+    }
+
+    private static bool TryNormalizeSeenValue(string rawValue, out string value)
+    {
+        value = string.Empty;
+        var words = SearchTextNormalizer.SplitWords(rawValue);
+        if (words.Count != 1)
+        {
+            return false;
+        }
+
+        switch (words[0])
+        {
+            case "true":
+            case "yes":
+            case "y":
+            case "1":
+            case "seen":
+            case "watched":
+            case "played":
+                value = "true";
+                return true;
+            case "false":
+            case "no":
+            case "n":
+            case "0":
+            case "unseen":
+            case "unwatched":
+            case "unplayed":
+                value = "false";
+                return true;
+            default:
+                return false;
+        }
     }
 
     private static bool TryParseTypeCriterion(

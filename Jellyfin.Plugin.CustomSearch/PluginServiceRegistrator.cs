@@ -16,7 +16,9 @@ public sealed class PluginServiceRegistrator : IPluginServiceRegistrator
     /// <inheritdoc />
     public void RegisterServices(IServiceCollection serviceCollection, IServerApplicationHost applicationHost)
     {
-        serviceCollection.AddSingleton<ISearchEngine, InMemorySearchEngine>();
+        serviceCollection.AddSingleton<IUserPlayedStateResolver, UserPlayedStateResolver>();
+        serviceCollection.AddSingleton<ISearchEngine>(
+            provider => new InMemorySearchEngine(provider.GetRequiredService<IUserPlayedStateResolver>()));
         serviceCollection.AddSingleton<LibraryIndexService>();
         serviceCollection.AddSingleton<IHostedService>(
             provider => provider.GetRequiredService<LibraryIndexService>());

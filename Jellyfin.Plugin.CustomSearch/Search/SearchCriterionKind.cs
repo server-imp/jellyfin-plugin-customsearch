@@ -128,5 +128,10 @@ internal enum SearchCriterionKind
     /// <summary>
     /// Matches external provider identifiers such as IMDb and TMDb IDs.
     /// </summary>
-    ProviderId
+    ProviderId,
+
+    /// <summary>
+    /// Matches the user's played or unseen state.
+    /// </summary>
+    Seen
 }

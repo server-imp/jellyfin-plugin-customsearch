@@ -52,6 +52,7 @@
                     <li><code>year:&gt;=2000</code>, <code>year:&lt;1970</code>, <code>year:&gt;2000</code>, <code>year:&lt;=1999</code> — comparisons</li>
                     <li><code>year:1999,2005</code> — either year</li>
                     <li><code>rating:8</code>, <code>rating:&gt;=7</code>, <code>rating:&gt;7</code>, <code>rating:&lt;=8</code>, <code>rating:&lt;5</code>, <code>rating:7-9</code> — external user rating filters</li>
+                    <li><code>seen:true</code> / <code>seen:false</code> — watched or unwatched by the current user (<code>unseen:true</code>, <code>watched:</code>, <code>played:</code> aliases)</li>
                     <li><code>runtime:90</code>, <code>runtime:90-120</code>, <code>runtime:&gt;=180</code> — runtime in minutes</li>
                     <li><code>officialrating:pg-13</code> / <code>mpaa:r</code> / <code>parentalrating:tv-14</code> — official ratings</li>
                     <li><code>actor:"tom hanks"</code> / <code>actor:hanks</code> / <code>director:nolan</code> / <code>studio:a24</code> — people and studios</li>
@@ -66,7 +67,7 @@
                     <li><code>sort:year</code>, <code>sort:rating</code>, <code>sort:title</code>, <code>sort:runtime</code> — with optional <code>-asc</code>/<code>-desc</code></li>
                     <li><code>sort:random</code> — return results in random order</li>
                     <li><code>any:(genre:horror genre:thriller)</code> — explicit OR group</li>
-                    <li><code>-genre:horror</code>, <code>-tag:christmas</code>, <code>-year:90s</code>, <code>-rating:&lt;5</code> — exclude matches</li>
+                    <li><code>-genre:horror</code>, <code>-tag:christmas</code>, <code>-year:90s</code>, <code>-rating:&lt;5</code>, <code>-seen:true</code> — exclude matches</li>
                     <li><code>-knight</code>, <code>-"dark knight"</code> — exclude free-text matches</li>
                 </ul>
 
@@ -75,7 +76,7 @@
                     <li>Different criteria are combined with AND.</li>
                     <li>Comma-separated values in a positive criterion are also combined with AND: <code>genre:action,comedy</code> requires both genres.</li>
                     <li>Negated criteria exclude items matching any listed value: <code>-genre:horror,thriller</code> excludes both horror and thriller.</li>
-                    <li>Multiple values in <code>year:</code>, <code>type:</code>, <code>rating:</code>, <code>runtime:</code>, <code>officialrating:</code>, <code>country:</code>, language criteria, and provider ID criteria are alternatives.</li>
+                    <li>Multiple values in <code>year:</code>, <code>type:</code>, <code>rating:</code>, <code>seen:</code>, <code>runtime:</code>, <code>officialrating:</code>, <code>country:</code>, language criteria, and provider ID criteria are alternatives.</li>
                     <li>Common language names/codes are normalized (for example <code>english</code>, <code>eng</code>, and <code>en</code> match the same language).</li>
                     <li>Use <code>any:(...)</code> to require any one of several criteria; groups cannot be nested.</li>
                     <li>Genre and tag criteria match normalized word prefixes, so <code>tag:agent</code> matches <code>Secret Agent</code> and <code>genre:sci</code> matches <code>Science Fiction</code>.</li>
@@ -92,6 +93,7 @@ type:movie runtime:&lt;120 officialrating:pg-13
 type:movie genre:action,comedy year:90s sort:rating
 studio:a24 year:&gt;=2010 sort:year-desc
 rating:&gt;=7 genre:action sort:random
+genre:action seen:false
 dark knight year:90s -tag:christmas
 title:"dark knight" -rises
 imdb:tt0133093

@@ -1172,13 +1172,38 @@ public sealed class InMemorySearchEngine : ISearchEngine, IDisposable
         }
     }
 
+    private static bool RequiresPlayedState(ParsedSearchQuery parsedQuery)
+    {
+        foreach (var criterion in parsedQuery.Criteria)
+        {
+            if (criterion.Kind == SearchCriterionKind.Seen)
+            {
+                return true;
+            }
+        }
+
+        foreach (var group in parsedQuery.AnyGroups)
+        {
+            foreach (var criterion in group.Criteria)
+            {
+                if (criterion.Kind == SearchCriterionKind.Seen)
+                {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
     private static bool MatchesNegatedCriteria(
         IndexedItem entry,
-        IReadOnlyList<SearchCriterion> criteria)
+        IReadOnlyList<SearchCriterion> criteria,
+        IReadOnlyDictionary<Guid, bool>? playedStates)
     {
         foreach (var criterion in criteria)
         {
-            if (MatchesExcludedCriterion(entry, criterion))
+            if (MatchesExcludedCriterion(entry, criterion, playedStates))
             {
                 return false;
             }
@@ -1189,14 +1214,15 @@ public sealed class InMemorySearchEngine : ISearchEngine, IDisposable
 
     private static bool MatchesAnyGroups(
         IndexedItem entry,
-        IReadOnlyList<SearchCriterionGroup> groups)
+        IReadOnlyList<SearchCriterionGroup> groups,
+        IReadOnlyDictionary<Guid, bool>? playedStates)
     {
         foreach (var group in groups)
         {
             var matched = false;
             foreach (var criterion in group.Criteria)
             {
-                if (MatchesCriterion(entry, criterion))
+                if (MatchesCriterion(entry, criterion, playedStates))
                 {
                     matched = true;
                     break;
@@ -1212,14 +1238,20 @@ public sealed class InMemorySearchEngine : ISearchEngine, IDisposable
         return true;
     }
 
-    private static bool MatchesCriterion(IndexedItem entry, SearchCriterion criterion)
+    private static bool MatchesCriterion(
+        IndexedItem entry,
+        SearchCriterion criterion,
+        IReadOnlyDictionary<Guid, bool>? playedStates)
     {
         return criterion.IsNegated
-            ? !MatchesExcludedCriterion(entry, criterion)
-            : MatchesPositiveCriterion(entry, criterion);
+            ? !MatchesExcludedCriterion(entry, criterion, playedStates)
+            : MatchesPositiveCriterion(entry, criterion, playedStates);
     }
 
-    private static bool MatchesPositiveCriterion(IndexedItem entry, SearchCriterion criterion)
+    private static bool MatchesPositiveCriterion(
+        IndexedItem entry,
+        SearchCriterion criterion,
+        IReadOnlyDictionary<Guid, bool>? playedStates)
     {
         return criterion.Kind switch
         {
@@ -1252,11 +1284,15 @@ public sealed class InMemorySearchEngine : ISearchEngine, IDisposable
             SearchCriterionKind.GuestStar => MatchesAllNames(entry.GuestStars, criterion.Values),
             SearchCriterionKind.Collection => MatchesAllPrefixValues(entry.Collections, criterion.Values),
             SearchCriterionKind.ProviderId => ContainsAnyValue(entry.ProviderIds, criterion.Values),
+            SearchCriterionKind.Seen => MatchesSeenCriterion(entry, criterion, playedStates),
             _ => false
         };
     }
 
-    private static bool MatchesExcludedCriterion(IndexedItem entry, SearchCriterion criterion)
+    private static bool MatchesExcludedCriterion(
+        IndexedItem entry,
+        SearchCriterion criterion,
+        IReadOnlyDictionary<Guid, bool>? playedStates)
     {
         return criterion.Kind switch
         {
@@ -1289,8 +1325,31 @@ public sealed class InMemorySearchEngine : ISearchEngine, IDisposable
             SearchCriterionKind.GuestStar => ContainsAnyName(entry.GuestStars, criterion.Values),
             SearchCriterionKind.Collection => ContainsAnyPrefixValue(entry.Collections, criterion.Values),
             SearchCriterionKind.ProviderId => ContainsAnyValue(entry.ProviderIds, criterion.Values),
+            SearchCriterionKind.Seen => MatchesSeenCriterion(entry, criterion, playedStates),
             _ => false
         };
+    }
+
+    private static bool MatchesSeenCriterion(
+        IndexedItem entry,
+        SearchCriterion criterion,
+        IReadOnlyDictionary<Guid, bool>? playedStates)
+    {
+        if (playedStates is null)
+        {
+            return false;
+        }
+
+        var played = playedStates.TryGetValue(entry.Item.ItemId, out var isPlayed) && isPlayed;
+        foreach (var value in criterion.Values)
+        {
+            if ((value == "true" && played) || (value == "false" && !played))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private static bool MatchesAnyRuntimeRange(IReadOnlyList<SearchRuntimeRange> ranges, int minutes)
@@ -1564,11 +1623,12 @@ public sealed class InMemorySearchEngine : ISearchEngine, IDisposable
 
     private static bool MatchesPositiveCriteria(
         IndexedItem entry,
-        IReadOnlyList<SearchCriterion> criteria)
+        IReadOnlyList<SearchCriterion> criteria,
+        IReadOnlyDictionary<Guid, bool>? playedStates)
     {
         foreach (var criterion in criteria)
         {
-            if (!MatchesPositiveCriterion(entry, criterion))
+            if (!MatchesPositiveCriterion(entry, criterion, playedStates))
             {
                 return false;
             }
@@ -1827,7 +1887,7 @@ public sealed class InMemorySearchEngine : ISearchEngine, IDisposable
                 continue;
             }
 
-            if (criterion.Kind == SearchCriterionKind.Rating)
+            if (criterion.Kind is SearchCriterionKind.Rating or SearchCriterionKind.Seen)
             {
                 positiveCriteria.Add(criterion);
                 continue;
@@ -1870,11 +1930,39 @@ public sealed class InMemorySearchEngine : ISearchEngine, IDisposable
             ? new List<RankedHit>(Math.Min(limit, _data.ItemsById.Count))
             : null;
         var randomMatchCount = 0;
+        var stopwatch = Stopwatch.StartNew();
+        var timeout = SearchTimeout;
         IEnumerable<int> candidateIds = hasConstraints
             ? constraints[smallestIndex]
             : _data.ItemsById.Keys;
-        var stopwatch = Stopwatch.StartNew();
-        var timeout = SearchTimeout;
+        IReadOnlyDictionary<Guid, bool>? playedStates = null;
+        if (RequiresPlayedState(parsedQuery))
+        {
+            if (_playedStateResolver is null
+                || query.UserId is not { } userId
+                || userId == Guid.Empty)
+            {
+                return [];
+            }
+
+            var candidateItemIds = new List<Guid>();
+            foreach (var internalId in candidateIds)
+            {
+                if (_data.ItemsById.TryGetValue(internalId, out var candidate))
+                {
+                    candidateItemIds.Add(candidate.Item.ItemId);
+                }
+            }
+
+            playedStates = _playedStateResolver.GetPlayedStates(
+                userId,
+                candidateItemIds,
+                cancellationToken);
+            if (playedStates is null)
+            {
+                return [];
+            }
+        }
 
         foreach (var internalId in candidateIds)
         {
@@ -1908,9 +1996,9 @@ public sealed class InMemorySearchEngine : ISearchEngine, IDisposable
             }
 
             if (!MatchesTitlePhrases(entry, parsedQuery.TitlePhrases)
-                || !MatchesPositiveCriteria(entry, positiveCriteria)
-                || !MatchesNegatedCriteria(entry, negatedCriteria)
-                || !MatchesAnyGroups(entry, parsedQuery.AnyGroups)
+                || !MatchesPositiveCriteria(entry, positiveCriteria, playedStates)
+                || !MatchesNegatedCriteria(entry, negatedCriteria, playedStates)
+                || !MatchesAnyGroups(entry, parsedQuery.AnyGroups, playedStates)
                 || !MatchesNegatedTitleTerms(entry, parsedQuery.ExcludedTitleTerms)
                 || !MatchesFilters(entry.Item, query))
             {
