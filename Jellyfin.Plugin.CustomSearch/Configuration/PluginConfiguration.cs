@@ -13,6 +13,7 @@ public class PluginConfiguration : BasePluginConfiguration
     public PluginConfiguration()
     {
         EnableSearchProvider = true;
+        EnableSimilarityProvider = true;
         IncludeEpisodes = false;
     }
 
@@ -20,6 +21,11 @@ public class PluginConfiguration : BasePluginConfiguration
     /// Gets or sets a value indicating whether the CustomSearch provider serves search requests.
     /// </summary>
     public bool EnableSearchProvider { get; set; }
+
+    /// <summary>
+    /// Gets or sets a value indicating whether the CustomSearch similar items provider is active.
+    /// </summary>
+    public bool EnableSimilarityProvider { get; set; }
 
     /// <summary>
     /// Gets or sets a value indicating whether episodes are indexed and returned by search.

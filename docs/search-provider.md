@@ -77,6 +77,25 @@ public sealed class CustomSearchProvider : IExternalSearchProvider
 ## Install on a test server
 Copy the plugin DLL (plus any third-party DLLs it needs, never Jellyfin's) into `<config>/plugins/CustomSearch/` and restart.
 
+## Similar items providers
+Source: `Emby.Server.Implementations/Library/SimilarItems/SimilarItemsManager.cs`.
+
+- Plugin types implementing `ISimilarItemsProvider` are discovered and
+  constructed by `ApplicationHost` along with the built-in providers. Local
+  providers implement `ILocalSimilarItemsProvider` and return fully resolved
+  `BaseItem` instances directly.
+- `Supports(Type)` is checked against the concrete source item type. The manager
+  passes `User`, `Limit`, `DtoOptions`, `ExcludeItemIds`, and `ExcludeArtistIds`
+  in `SimilarItemsQuery`; providers must still honour the exclusions and limit.
+- `Type` is `MetadataPluginType.LocalSimilarityProvider` for local providers;
+  `Name` is used for ordering in each library's `SimilarItemProviders` /
+  `SimilarItemProviderOrder` options, and `CacheDuration` enables optional file
+  caching (use `null` for live in-memory results).
+- The manager already excludes the source item and presentation-unique
+  duplicates, then filters returned items by user library access. External
+  results are sorted by provider order/position and score; local providers rely
+  on their returned order.
+
 ## Plugin maintenance endpoints
 `GET /CustomSearch/Status` and `POST /CustomSearch/Rebuild` require an elevated
 Jellyfin account (`Policies.RequiresElevation`), so regular users cannot trigger

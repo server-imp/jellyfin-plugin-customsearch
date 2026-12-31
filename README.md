@@ -108,6 +108,14 @@ use an external search service.
   index rebuilds automatically when that setting changes.
 - The provider honours item type include/exclude filters, media type filters,
   parent subtree filters, result limits, and cancellation.
+- Similar items (`/Items/{id}/Similar` and the "More Like This" UI) are served
+  by a `CustomSearch` local similarity provider backed by the same index. It
+  ranks same-type candidates by shared genres, tags, studios, directors, actors,
+  guest stars, writers, producers, composers, collections, countries, languages,
+  albums, artists, and tracks, with small bonuses for close production years and
+  runtimes. It honours cancellation, result limits, and excluded item/artist IDs,
+  and skips the source item. The provider is ordered through Jellyfin's library
+  **Similar Items** settings and can be disabled in the plugin configuration.
 - Searchable word prefixes, genres, tags, title words, music metadata, years,
   runtimes, official ratings, people names, countries, languages, collections,
   and provider IDs are indexed with inverted posting lists. Word prefixes use a shared trie, searches intersect the
@@ -133,8 +141,8 @@ use an external search service.
 - The plugin configuration page in Jellyfin's Dashboard shows the complete search
   syntax reference, examples, live index status (including build state, last
   error, runtime, official rating, language, country, collection, provider-ID,
-  and people counts), a rebuild button, and settings for enabling the provider
-  and indexing episodes. The status and rebuild endpoints are
+  and people counts), a rebuild button, and settings for enabling the search
+  provider, enabling the similar items provider, and indexing episodes. The status and rebuild endpoints are
   `GET /CustomSearch/Status` and `POST /CustomSearch/Rebuild`; both require an
   elevated/admin account.
 
@@ -167,8 +175,8 @@ detection), `any:(...)` groups, sort modes, rating filtering and ranking, random
 sorting, extended index statistics, updates/removals/snapshots, a 10,000-item
 candidate-intersection test, concurrent search/update/rebuild consistency,
 parser edge cases, timeout handling, cancellation/shutdown during rebuild,
-build failure diagnostics, configuration-change rebuilds, and the not-ready
-case.
+build failure diagnostics, configuration-change rebuilds, similar-item
+metadata ranking/type filtering/exclusions, and the not-ready case.
 
 An end-to-end smoke test against the local dev server is available:
 

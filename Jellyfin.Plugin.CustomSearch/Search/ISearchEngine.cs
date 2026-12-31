@@ -54,4 +54,18 @@ public interface ISearchEngine
     Task<IReadOnlyList<SearchHit>> SearchAsync(
         SearchProviderQuery query,
         CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Finds items in the index similar to the specified source item.
+    /// </summary>
+    /// <param name="sourceItemId">The source item identifier.</param>
+    /// <param name="limit">The maximum number of similar items to return.</param>
+    /// <param name="excludedItemIds">Item identifiers that must not be returned.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>Ranked similar item hits; higher scores are more similar.</returns>
+    Task<IReadOnlyList<SearchHit>> FindSimilarAsync(
+        Guid sourceItemId,
+        int limit,
+        IReadOnlyCollection<Guid>? excludedItemIds,
+        CancellationToken cancellationToken);
 }

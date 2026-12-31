@@ -30,10 +30,48 @@ public sealed class InMemorySearchEngine : ISearchEngine, IDisposable
     private const float OriginalTitleWordBonus = 15f;
     private const float SortNameWordBonus = 10f;
     private const float MetadataWordBonus = 5f;
+    private const float SimilarGenreWeight = 4f;
+    private const float SimilarTagWeight = 2f;
+    private const float SimilarStudioWeight = 2f;
+    private const float SimilarDirectorWeight = 5f;
+    private const float SimilarActorWeight = 2f;
+    private const float SimilarGuestStarWeight = 1.5f;
+    private const float SimilarWriterWeight = 2f;
+    private const float SimilarProducerWeight = 1f;
+    private const float SimilarComposerWeight = 1f;
+    private const float SimilarCollectionWeight = 4f;
+    private const float SimilarCountryWeight = 1f;
+    private const float SimilarLanguageWeight = 0.5f;
+    private const float SimilarAlbumWeight = 3f;
+    private const float SimilarArtistWeight = 4f;
+    private const float SimilarTrackWeight = 2f;
+    private const float SimilarMinimumScore = 1.5f;
+    private const float SimilarYearBonus = 0.75f;
+    private const int SimilarYearDistance = 10;
+    private const float SimilarRuntimeBonus = 0.5f;
+    private const int SimilarRuntimeDistanceMinutes = 20;
 
     private readonly ReaderWriterLockSlim _lock = new(LockRecursionPolicy.NoRecursion);
+    private readonly IUserPlayedStateResolver? _playedStateResolver;
     private IndexData _data = new();
     private volatile bool _isReady;
+
+    /// <summary>
+    /// Initializes a new instance of the <see cref="InMemorySearchEngine"/> class.
+    /// </summary>
+    public InMemorySearchEngine()
+    {
+    }
+
+    /// <summary>
+    /// Initializes a new instance of the <see cref="InMemorySearchEngine"/> class.
+    /// </summary>
+    /// <param name="playedStateResolver">The per-user played state resolver.</param>
+    internal InMemorySearchEngine(IUserPlayedStateResolver playedStateResolver)
+    {
+        ArgumentNullException.ThrowIfNull(playedStateResolver);
+        _playedStateResolver = playedStateResolver;
+    }
 
     /// <inheritdoc />
     public bool IsReady => _isReady;
@@ -217,6 +255,35 @@ public sealed class InMemorySearchEngine : ISearchEngine, IDisposable
         {
             _lock.EnterReadLock();
             var results = SearchCore(query, parsedQuery, limit, cancellationToken);
+            return Task.FromResult<IReadOnlyList<SearchHit>>(results);
+        }
+        finally
+        {
+            if (_lock.IsReadLockHeld)
+            {
+                _lock.ExitReadLock();
+            }
+        }
+    }
+
+    /// <inheritdoc />
+    public Task<IReadOnlyList<SearchHit>> FindSimilarAsync(
+        Guid sourceItemId,
+        int limit,
+        IReadOnlyCollection<Guid>? excludedItemIds,
+        CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+
+        if (!_isReady || sourceItemId == Guid.Empty || limit <= 0)
+        {
+            return Task.FromResult<IReadOnlyList<SearchHit>>([]);
+        }
+
+        try
+        {
+            _lock.EnterReadLock();
+            var results = FindSimilarCore(sourceItemId, limit, excludedItemIds, cancellationToken);
             return Task.FromResult<IReadOnlyList<SearchHit>>(results);
         }
         finally
@@ -1858,6 +1925,91 @@ public sealed class InMemorySearchEngine : ISearchEngine, IDisposable
         return float.IsNegativeInfinity(best) ? 0f : best;
     }
 
+    private IReadOnlyList<SearchHit> FindSimilarCore(
+        Guid sourceItemId,
+        int limit,
+        IReadOnlyCollection<Guid>? excludedItemIds,
+        CancellationToken cancellationToken)
+    {
+        if (!_data.ItemsByGuid.TryGetValue(sourceItemId, out var source))
+        {
+            return [];
+        }
+
+        var excluded = excludedItemIds is null
+            ? new HashSet<Guid>()
+            : new HashSet<Guid>(excludedItemIds);
+        excluded.Add(sourceItemId);
+
+        var scores = new Dictionary<int, float>();
+        AddSimilarityFeature(scores, source.Genres, _data.GenrePostings, SimilarGenreWeight, source.InternalId, cancellationToken);
+        AddSimilarityFeature(scores, source.Tags, _data.TagPostings, SimilarTagWeight, source.InternalId, cancellationToken);
+        AddSimilarityFeature(scores, source.Studios, _data.StudioPostings, SimilarStudioWeight, source.InternalId, cancellationToken);
+        AddSimilarityFeature(scores, source.Directors, _data.DirectorPostings, SimilarDirectorWeight, source.InternalId, cancellationToken);
+        AddSimilarityFeature(scores, source.Actors, _data.ActorPostings, SimilarActorWeight, source.InternalId, cancellationToken);
+        AddSimilarityFeature(scores, source.GuestStars, _data.GuestStarPostings, SimilarGuestStarWeight, source.InternalId, cancellationToken);
+        AddSimilarityFeature(scores, source.Writers, _data.WriterPostings, SimilarWriterWeight, source.InternalId, cancellationToken);
+        AddSimilarityFeature(scores, source.Producers, _data.ProducerPostings, SimilarProducerWeight, source.InternalId, cancellationToken);
+        AddSimilarityFeature(scores, source.Composers, _data.ComposerPostings, SimilarComposerWeight, source.InternalId, cancellationToken);
+        AddSimilarityFeature(scores, source.Collections, _data.CollectionPostings, SimilarCollectionWeight, source.InternalId, cancellationToken);
+        AddSimilarityFeature(scores, source.ProductionLocations, _data.CountryPostings, SimilarCountryWeight, source.InternalId, cancellationToken);
+        AddSimilarityFeature(scores, source.Languages, _data.LanguagePostings, SimilarLanguageWeight, source.InternalId, cancellationToken);
+        AddSimilarityFeature(scores, source.Albums, _data.AlbumPostings, SimilarAlbumWeight, source.InternalId, cancellationToken);
+        AddSimilarityFeature(scores, source.Artists, _data.ArtistPostings, SimilarArtistWeight, source.InternalId, cancellationToken);
+        AddSimilarityFeature(scores, source.Tracks, _data.TrackPostings, SimilarTrackWeight, source.InternalId, cancellationToken);
+
+        if (scores.Count == 0)
+        {
+            return [];
+        }
+
+        var stopwatch = Stopwatch.StartNew();
+        var timeout = SearchTimeout;
+        var candidates = new List<SimilarHit>(scores.Count);
+        foreach (var pair in scores)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (timeout <= TimeSpan.Zero || stopwatch.Elapsed >= timeout)
+            {
+                throw new TimeoutException("Similar item lookup exceeded the configured time budget.");
+            }
+
+            if (!_data.ItemsById.TryGetValue(pair.Key, out var candidate))
+            {
+                continue;
+            }
+
+            if (!AreCompatibleSimilarItemTypes(source.Item.ItemType, candidate.Item.ItemType)
+                || excluded.Contains(candidate.Item.ItemId))
+            {
+                continue;
+            }
+
+            if (pair.Value < SimilarMinimumScore)
+            {
+                continue;
+            }
+
+            var score = pair.Value + GetSimilarityRecencyBonus(source.Item, candidate.Item);
+            candidates.Add(new SimilarHit(
+                candidate.Item.ItemId,
+                score,
+                GetUserRating(candidate.Item),
+                candidate.NormalizedTitle));
+        }
+
+        candidates.Sort(CompareSimilarHits);
+        var resultCount = Math.Min(limit, candidates.Count);
+        var results = new List<SearchHit>(resultCount);
+        for (var index = 0; index < resultCount; index++)
+        {
+            var candidate = candidates[index];
+            results.Add(new SearchHit(candidate.ItemId, candidate.Score));
+        }
+
+        return results;
+    }
+
     private IReadOnlyList<SearchHit> SearchCore(
         SearchProviderQuery query,
         ParsedSearchQuery parsedQuery,
@@ -2081,6 +2233,95 @@ public sealed class InMemorySearchEngine : ISearchEngine, IDisposable
         return results;
     }
 
+    private static void AddSimilarityFeature(
+        Dictionary<int, float> scores,
+        IReadOnlyList<string> values,
+        Dictionary<string, HashSet<int>> postings,
+        float weight,
+        int sourceInternalId,
+        CancellationToken cancellationToken)
+    {
+        foreach (var value in values)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (!postings.TryGetValue(value, out var ids))
+            {
+                continue;
+            }
+
+            foreach (var internalId in ids)
+            {
+                if (internalId == sourceInternalId)
+                {
+                    continue;
+                }
+
+                scores[internalId] = scores.GetValueOrDefault(internalId) + weight;
+            }
+        }
+    }
+
+    private static bool AreCompatibleSimilarItemTypes(BaseItemKind source, BaseItemKind candidate)
+    {
+        if (source == candidate)
+        {
+            return true;
+        }
+
+        return source is BaseItemKind.Movie or BaseItemKind.Trailer
+            && candidate is BaseItemKind.Movie or BaseItemKind.Trailer;
+    }
+
+    private static float GetSimilarityRecencyBonus(SearchIndexItem source, SearchIndexItem candidate)
+    {
+        var bonus = 0f;
+        if (source.ProductionYear is { } sourceYear
+            && candidate.ProductionYear is { } candidateYear)
+        {
+            var yearDistance = Math.Abs(sourceYear - candidateYear);
+            if (yearDistance < SimilarYearDistance)
+            {
+                bonus += SimilarYearBonus * (1f - ((float)yearDistance / SimilarYearDistance));
+            }
+        }
+
+        if (source.RuntimeMinutes is { } sourceRuntime
+            && candidate.RuntimeMinutes is { } candidateRuntime)
+        {
+            var runtimeDistance = Math.Abs(sourceRuntime - candidateRuntime);
+            if (runtimeDistance < SimilarRuntimeDistanceMinutes)
+            {
+                bonus += SimilarRuntimeBonus
+                    * (1f - ((float)runtimeDistance / SimilarRuntimeDistanceMinutes));
+            }
+        }
+
+        return bonus;
+    }
+
+    private static int CompareSimilarHits(SimilarHit left, SimilarHit right)
+    {
+        var comparison = right.Score.CompareTo(left.Score);
+        if (comparison != 0)
+        {
+            return comparison;
+        }
+
+        comparison = right.Rating.CompareTo(left.Rating);
+        if (comparison != 0)
+        {
+            return comparison;
+        }
+
+        comparison = string.CompareOrdinal(left.NormalizedTitle, right.NormalizedTitle);
+        if (comparison != 0)
+        {
+            return comparison;
+        }
+
+        return left.ItemId.CompareTo(right.ItemId);
+    }
+
     private static int CompareRankedHits(
         RankedHit left,
         RankedHit right,
@@ -2156,6 +2397,12 @@ public sealed class InMemorySearchEngine : ISearchEngine, IDisposable
         int? Year,
         float? Rating,
         int? Runtime);
+
+    private readonly record struct SimilarHit(
+        Guid ItemId,
+        float Score,
+        float Rating,
+        string NormalizedTitle);
 
     private sealed class IndexData
     {
